@@ -3,11 +3,11 @@
 /* contraste: texto secundário com 4,5:1 ou mais em todos os temas; texto mínimo de 13 px; abas em 14 px */
 :root{--muted:#58585d;--fs-meta:13px;--ibtn:max(32px,var(--tap));
   /* azul com texto branco a 4,5:1 ou mais; o texto azul sobre a superfície usa --accent-text */
-  --accent:#0062cc;--accent-text:#0058b3;--focus:#0062cc;--danger-text:#c4180c}
+  --accent:#0062cc;--accent-text:#0058b3;--focus:#0062cc;--danger-text:#c4180c;--ok-text:#156c2e}
 @media (pointer:coarse){:root{--ibtn:max(36px,var(--tap))}}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]):not([data-contrast]){--muted:#b6b6bb;--faint:#8e8e93;--accent:#0a6bd0;--accent-text:#74b8ff;--focus:#74b8ff;--danger-text:#ff8a80}}
-:root[data-theme="dark"]:not([data-contrast]){--muted:#b6b6bb;--faint:#8e8e93;--accent:#0a6bd0;--accent-text:#74b8ff;--focus:#74b8ff;--danger-text:#ff8a80}
-:root[data-contrast="field"]{--muted:#1f1f1f;--ibtn:max(36px,var(--tap));--accent:#0033b3;--accent-text:#0033b3;--focus:#000000;--danger-text:#8a0f06}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]):not([data-contrast]){--muted:#b6b6bb;--faint:#8e8e93;--accent:#0a6bd0;--accent-text:#74b8ff;--focus:#74b8ff;--danger-text:#ff8a80;--ok-text:#5cd67d}}
+:root[data-theme="dark"]:not([data-contrast]){--muted:#b6b6bb;--faint:#8e8e93;--accent:#0a6bd0;--accent-text:#74b8ff;--focus:#74b8ff;--danger-text:#ff8a80;--ok-text:#5cd67d}
+:root[data-contrast="field"]{--muted:#1f1f1f;--ibtn:max(36px,var(--tap));--accent:#0033b3;--accent-text:#0033b3;--focus:#000000;--danger-text:#8a0f06;--ok-text:#005c24}
 .ihead .seg button,.seg.lg button{font-size:14px}
 
 /* botão Abrir planilhas: contorno quando já há planilhas; azul sólido só na tela vazia */

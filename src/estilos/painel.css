@@ -35,7 +35,7 @@ details.ana-sec>.ana-c{display:flex;flex-direction:column;gap:14px;padding:4px 0
 .xrel{font-size:var(--fs-meta);line-height:1.5;border-top:var(--bw) solid var(--hair);padding-top:8px}
 .xrel[hidden]{display:none}
 .xok{font-weight:600}
-.xerr{color:var(--warn-ink);font-weight:700}
+.xerr{color:var(--danger-text);font-weight:700}
 
 /* badges de sentido: mesma largura e altura, seta e texto iguais aos do Unifilar; crescente preenchido, decrescente só com contorno */
 .dirb{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:100px;height:22px;padding:0 8px;border-radius:6px;font-size:var(--fs-meta);font-weight:700;letter-spacing:.01em;border:1.5px solid var(--accent)}
@@ -89,8 +89,8 @@ html.dash-aberto .inspector,html.dash-aberto .uni{z-index:4}
 
 /* Ver conserva: filtro, situação e data do projeto; miniatura da foto */
 .chips.fc{align-items:center;margin-bottom:8px}
-.nri-sit.pend{color:var(--warn-text,#8a5300)}
-.nri-sit.ok{color:var(--ok-text,#1d7a3a)}
+.nri-sit.pend{color:var(--warn)}
+.nri-sit.ok{color:var(--ok-text)}
 .field.desde{padding:6px 2px}
 .field.desde input[type=date]{min-height:44px;border-radius:10px;border:var(--bw) solid var(--hair);background:var(--fill);color:var(--fg);padding:0 10px;font:inherit}
 .nrl-ic .nri-th{width:36px;height:36px;object-fit:cover;border-radius:6px;display:block}

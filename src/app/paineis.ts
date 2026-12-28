@@ -16,7 +16,7 @@ import { contadorSelecao, htmlSelecao, itemDe, ligarSelecao } from './selecaoPla
 import { IC } from './icones';
 import { applyLayers, applyPaint, clearFocus, clearSel, fitAll, fitFocus, fitList, getMap, renderLegend, select, setBase, setFocus, setProjectData, stepSel, updateSelLayer, updateStakes, applyVisibility, temMapTiler } from './mapa';
 import { drawUni, renderGroups } from './unifilar';
-import { refreshProp, refreshPropLayers, renderNotes, resolveProps, startNote } from './revisao';
+import { refreshNotesLayer, refreshProp, refreshPropLayers, renderNotes, resolveProps, startNote } from './revisao';
 import { renderDiagnostico } from './diagnostico';
 import { $, cssv, esc, fmt, syncAllSegs, syncSeg, toast, toastAcao } from './ui';
 
@@ -291,7 +291,7 @@ export function renderAna() {
   const matrizHtml = `<p class="lead">Distribuição de cada indicador dentro de cada solução, nas planilhas visíveis. Toque em uma célula para ver os trechos no mapa.</p>
     <div class="seg" id="anSeg" role="group" aria-label="Indicador" style="align-self:flex-start">${inds.map((k) => `<button data-i="${k}" aria-pressed="${k === key}">${IND[k].label.replace(' máx', '')}</button>`).join('')}</div>
     <div><div class="sect">${M.label} por solução <span style="text-transform:none;font-weight:500">${M.unit}</span></div>
-      <table class="matrix"><thead><tr><th></th>${M.labels.map((l, i) => `<th style="color:${Q()[i]}">${l.replace(' a ', '–')}</th>`).join('')}<th style="text-align:right">Média</th></tr></thead><tbody>${matrix}</tbody></table></div>
+      <table class="matrix"><thead><tr><th></th>${M.labels.map((l, i) => `<th><i class="sw" style="background:${Q()[i]}"></i>${l.replace(' a ', '–')}</th>`).join('')}<th style="text-align:right">Média</th></tr></thead><tbody>${matrix}</tbody></table></div>
     <div><div class="sect">Soluções dentro de cada classe de ${M.label}</div>${stacks}</div>`;
   const regrasHtml = `<p class="note" style="margin-bottom:8px">Critérios provisórios, para ajustar ao padrão da concessionária.</p>
       <div class="list">${rules.map(({ regra, n }, ri) => `<div class="rule ${n ? 'bad' : 'ok'}"><div class="t">${regra.t}<small>${regra.s}</small></div><div class="n num">${fmt(n * 0.02, 1)}<span class="muted" style="font-size:var(--fs-meta);font-weight:500"> km</span></div><button class="btn" data-r="${ri}" ${n ? '' : 'disabled'} style="min-height:30px;padding:3px 10px">Ver</button></div>`).join('')}</div>`;
@@ -439,7 +439,7 @@ P(n) = P + e(n) · (nE , nN)</div>
     el.querySelectorAll<HTMLElement>('#s-supkm button').forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.km) === E.suprimir.minKm)));
     syncSeg($('#s-supkm'));
     // as faixas suprimidas perdem a largura na geometria do mapa: as que sobram se encostam
-    void Promise.all(E.P.map((q) => regeometrar(q, false))).then(() => { renderAll(); toast('Mapa atualizado'); });
+    void Promise.all(E.P.map((q) => regeometrar(q, false))).then(() => { updateStakes(); refreshNotesLayer(); renderAll(); toast('Mapa atualizado'); });
   };
   $('#s-sup').onclick = () => aplicarSup({ on: !E.suprimir.on });
   $('#s-supun').onclick = () => aplicarSup({ unir: !E.suprimir.unir });

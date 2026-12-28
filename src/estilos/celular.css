@@ -79,6 +79,8 @@ html.celular .drawer .dsec-grade .chipbtn{min-height:44px}
 html.celular .legpop{left:8px;right:8px;width:auto;bottom:calc(var(--gav-h) + 8px);max-height:50dvh;z-index:12}
 html.celular .dock{left:8px!important;right:8px!important;bottom:calc(var(--gav-h) + 8px)!important}
 html.celular .nr-dica{position:absolute;left:12px;right:84px;bottom:calc(var(--gav-h) + 40px);top:auto;transform:none;max-width:none;z-index:7}
+/* com o filtro da Análise ligado, a dica sobe para não cobrir o "Limpar filtro" */
+html.celular:has(#focusbar:not([hidden])) .nr-dica{bottom:calc(var(--gav-h) + 72px)}
 html.celular .toast{bottom:calc(var(--gav-h) + 16px)}
 html:not(.celular) .dsec-cel{display:none}
 html.celular .dsec-cel{display:flex}

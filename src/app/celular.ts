@@ -1,4 +1,4 @@
-import { localizar, type LocP } from '../dominio/localizar';
+import { localizarNaTela } from './localNaTela';
 import { trShort } from '../dominio/solucoes';
 import { E, projName, rodoviaNome, visibleProjects, type AppProj } from './estado';
 import { gpsToggle } from './gps';
@@ -19,7 +19,7 @@ import { $, esc, gestoVertical } from './ui';
 export function localDoCentro() {
   if (!E.mapReady || !E.P.length) return null;
   const c = getMap().getCenter();
-  const l = localizar(visibleProjects() as unknown as LocP[], c.lat, c.lng);
+  const l = localizarNaTela(visibleProjects(), c.lat, c.lng);
   return l && l.out < 60 ? l : null;
 }
 

@@ -236,7 +236,7 @@ export function applyVisibility(p: AppProj) {
 function buildMarkers(p: AppProj) {
   p.markers.forEach((m) => m.remove());
   p.markers = [];
-  const R = p.rows;
+  const R = p.rowsMapa ?? p.rows;
   const feitos = new Set<number>();
   for (let i = 0; i < R.length; i++) {
     if (!p.normals[i] || !/\+000$/.test(p.kmLab[i])) continue;
@@ -745,7 +745,7 @@ export function updateStakes() {
   const comInterno = cabeRotuloInterno(ppm); // o marco de 20 m já aparece dentro do quadradinho: na borda ficam só km, 500 m e 100 m
   const novoMarker = (el: HTMLElement, lngLat: [number, number], offset: [number, number] = [0, 0]) => stakeMk.push(new maplibregl.Marker({ element: el, anchor: 'center', offset }).setLngLat(lngLat).addTo(map));
   for (const { p, i, m } of cand) {
-    const e = edgesOf(p.rows[i], p.opts).e, lo = Math.min(...e), hi = Math.max(...e);
+    const e = edgesOf((p.rowsMapa ?? p.rows)[i], p.opts).e, lo = Math.min(...e), hi = Math.max(...e);
     feats.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [offsetLL(p, p, i, lo - 0.6), offsetLL(p, p, i, hi + 0.6)] } });
     if (comInterno && prioDoMarco(m) === 3) continue;
     const el = document.createElement('div');
@@ -785,7 +785,7 @@ export function updateStakes() {
     }
     internos.sort((a, b) => a.d - b.d);
     for (const { p, i } of internos.slice(0, 150)) {
-      const ed = edgesOf(p.rows[i], p.opts), mid = (ed.e[0] + ed.e[ed.nLanes]) / 2;
+      const ed = edgesOf((p.rowsMapa ?? p.rows)[i], p.opts), mid = (ed.e[0] + ed.e[ed.nLanes]) / 2;
       const a = offsetLL(p, p, i, mid), b = offsetLL(p, p, i + 1, mid);
       const el = document.createElement('div');
       el.className = 'stake interno';
@@ -872,7 +872,16 @@ export function clearFocus() {
   if (!E.focus) return;
   clearFocusStates();
   E.focus = null;
+  mostrarFiltro();
   applyPaint();
+}
+
+/** Barra do filtro da Análise: diz o que está destacado e traz o "Limpar filtro" (o Esc não existe no celular). */
+function mostrarFiltro() {
+  const b = document.getElementById('focusbar'), f = E.focus;
+  if (!b) return;
+  b.hidden = !f;
+  if (f) b.querySelector('span')!.textContent = `${f.label} · ${f.n.toLocaleString('pt-BR')} ${f.n === 1 ? 'segmento' : 'segmentos'}`;
 }
 
 /** Destaca no mapa só as faixas que atendem ao critério. Devolve false quando nenhuma atende. */
@@ -889,7 +898,8 @@ export function setFocus(label: string, pred: FocoPred): boolean {
       }
     });
   }
-  if (!E.focus.n) { E.focus = null; toast('Nenhum segmento atende a esse filtro'); return false; }
+  if (!E.focus.n) { E.focus = null; mostrarFiltro(); applyPaint(); toast('Nenhum segmento atende a esse filtro'); return false; }
+  mostrarFiltro();
   applyPaint();
   return true;
 }

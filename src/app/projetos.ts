@@ -67,8 +67,9 @@ export const esquecerProjeto = (nome: string) => db.apagar('projetos', nome);
 export async function regeometrar(p: AppProj, aviso = true) {
   try {
     if (aviso) toast('Recalculando a geometria...', 20000);
-    const r = await recalcular(p.id, baseDoMapa(p), p.opts);
+    const base = baseDoMapa(p), r = await recalcular(p.id, base, p.opts);
     aplicarGeometria(p, r);
+    p.rowsMapa = base.rows === p.rows ? undefined : base.rows;
     if (E.focus) clearFocus();
     setProjectData(p);
     applyPaint();
@@ -134,8 +135,9 @@ async function finalizar(p: AppProj): Promise<void> {
   if (aj?.length || !deslocZerado(p.desloc) || E.suprimir.on) {
     p.ajustes = aj ?? [];
     atualizarLinhas(p);
-    const r = await recalcular(p.id, baseDoMapa(p), p.opts);
+    const base = baseDoMapa(p), r = await recalcular(p.id, base, p.opts);
     aplicarGeometria(p, r);
+    p.rowsMapa = base.rows === p.rows ? undefined : base.rows;
   }
 }
 
