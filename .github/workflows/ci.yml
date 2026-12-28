@@ -18,7 +18,7 @@ jobs:
 
   # Testes de interface (Playwright, só Chromium). Etapa separada: não bloqueia nem atrasa a verificação acima.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # a versão do Playwright do projeto não suporta a 26.04, para onde o ubuntu-latest passou
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
