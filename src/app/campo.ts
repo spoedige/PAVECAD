@@ -91,7 +91,7 @@ export async function renderCampo(body: HTMLElement) {
       comTempo(() => db.todos<unknown>('projetos')), comTempo(() => estatisticasCache()),
       comTempo(async () => navigator.storage?.estimate?.() ?? null), comTempo(async () => navigator.storage?.persisted?.() ?? null),
     ]);
-    if (!$('#cpPlan').isConnected) return;
+    if (!document.getElementById('cpPlan')) return; // a aba pode ter sido trocada enquanto o armazenamento respondia
     $('#cpPlan').innerHTML = `Planilhas: <b>${planilhas ? planilhas.length : NAO_DISPONIVEL}</b>`;
     $('#cpTiles').innerHTML = tiles ? `Tiles de mapa: <b>${tiles.entradas.toLocaleString('pt-BR')}</b>${tiles.entradas ? ` (cerca de ${formatarBytes(tiles.bytes)})` : ''}` : `Tiles de mapa: <b>${NAO_DISPONIVEL}</b>`;
     $('#cpEspaco').innerHTML = tiles ? `Espaço usado: <b>${formatarBytes(tiles.bytes)}</b> de ${limiteMb()} MB.` : `Espaço usado: <b>${NAO_DISPONIVEL}</b>.`;
@@ -112,7 +112,7 @@ export async function renderCampo(body: HTMLElement) {
       : `${e.tiles.toLocaleString('pt-BR')} tiles, cerca de ${formatarBytes(e.bytes)}.`;
     btn.disabled = e.excede;
   };
-  setTimeout(() => { if ($('#cpEst').isConnected) estimativa(); }, 0);
+  setTimeout(() => { if (document.getElementById('cpEst')) estimativa(); }, 0);
 
   $('#cpBuf').addEventListener('click', (ev) => {
     const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-buf]');
@@ -156,7 +156,7 @@ export async function renderCampo(body: HTMLElement) {
     const foiCancelada = cancelar.signal.aborted;
     cancelar = null;
     toast(foiCancelada ? 'Preparação cancelada' : r ? `Mapa preparado: ${r.tiles.toLocaleString('pt-BR')} tiles` : 'Não foi possível preparar o mapa', 4000);
-    if ($('#cpPrepara').isConnected) void renderCampo(body);
+    if (document.getElementById('cpPrepara')) void renderCampo(body);
   });
   preparando(cancelar !== null);
 }

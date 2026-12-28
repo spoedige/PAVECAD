@@ -2,7 +2,7 @@ import { atualizarMiniaturas } from './marcadores';
 import type { MapMouseEvent } from 'maplibre-gl';
 import { areaM2, fmtLen, lenM } from '../dominio/medidas';
 import { addProposta, nomeArquivoCsv, propostasCsv, reposicionar, runAt, runLabel, runStats, type Alvo, type EixoCsv, type Proposta } from '../dominio/propostas';
-import { localizar, type LocP } from '../dominio/localizar';
+import { localizarNaTela } from './localNaTela';
 import { eixoDaFaixa } from '../geometry/eixo';
 import { trColor, trLabel, trOrder } from '../dominio/solucoes';
 import { parseKmTexto } from '../formats/km';
@@ -11,7 +11,7 @@ import { IC } from './icones';
 import { getMap, hitAt, renderLegend, select, setData } from './mapa';
 import * as db from './persist';
 import { lerBackupZip, restaurarBackup } from './backup';
-import { setTab } from './paineis';
+import { abrirPainelNaAba } from './painel';
 import { bindItensNotas, itemNotaHtml } from './notasItens';
 import { atualizarContadorNotas } from './pinoNotas';
 import { $, cssv, esc, fmt, syncSeg, toast } from './ui';
@@ -237,7 +237,7 @@ function bindProps(el: HTMLElement) {
   el.querySelectorAll<HTMLElement>('[data-pd]').forEach((b) => (b.onclick = () => {
     E.props = E.props.filter((x) => x.id !== b.dataset.pd);
     db.apagar('props', b.dataset.pd!);
-    refreshPropLayers();
+    refreshPropLayers(); refreshNotesLayer();
     renderNotes();
     toast('Proposta removida');
   }));
@@ -253,7 +253,7 @@ function bindProps(el: HTMLElement) {
     }
     E.props.forEach((r) => db.apagar('props', r.id));
     E.props = [];
-    refreshPropLayers();
+    refreshPropLayers(); refreshNotesLayer();
     renderNotes();
     toast('Propostas removidas');
   };
@@ -290,12 +290,12 @@ const noteGeom = (n: Nota): GeoJSON.Geometry =>
   n.type === 'pin' ? { type: 'Point', coordinates: n.coords[0] } : n.type === 'line' ? { type: 'LineString', coordinates: n.coords } : { type: 'Polygon', coordinates: [n.coords.concat([n.coords[0]])] };
 
 export function startNote(type: Nota['type'], coords: number[][]) {
-  const c = coords[0], loc = localizar(E.P as LocP[], c[1], c[0]);
+  const c = coords[0], loc = localizarNaTela(E.P, c[1], c[0]);
   E.editing = {
     id: 'n' + Date.now().toString(36), type, coords, cat: 'obs', text: '', photos: [], t: new Date().toISOString(), isNew: true,
-    loc: loc && loc.out < 60 && loc.lane !== null ? { pid: loc.p.id, name: projName(loc.p as AppProj), km: loc.p.kmLab[loc.i], lane: loc.lane } : null,
+    loc: loc && loc.out < 60 && loc.lane !== null ? { pid: loc.p.id, name: projName(loc.p as unknown as AppProj), km: loc.p.kmLab[loc.i], lane: loc.lane } : null,
   };
-  setTab('notas');
+  abrirPainelNaAba('notas');
   renderNotes();
   refreshNotesLayer();
 }
@@ -452,7 +452,7 @@ export function openNote(id: string) {
   if (!n) return;
   E.editing = { ...n, photos: (n.photos || []).slice() };
   renderNotes();
-  setTab('notas');
+  abrirPainelNaAba('notas');
   refreshNotesLayer();
   getMap().flyTo({ center: n.coords[0] as [number, number], zoom: Math.max(getMap().getZoom(), 17), duration: 700 });
 }

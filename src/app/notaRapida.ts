@@ -1,9 +1,10 @@
 import { registrarErro } from './diagnostico';
 import { kmLabel } from '../formats';
 import * as catalogo from '../dominio/catalogo';
-import type { Local, LocP } from '../dominio/localizar';
+import type { Local } from '../dominio/localizar';
+import { resolverPonto } from './localNaTela';
 import {
-  TIPOS_RAPIDOS, dadosDeLocal, type DadosRapida, posicionarRoda, precisaLembrar, resolverLocal, urlStreetView, type OrigemNota, type Resolucao, type TipoRapido,
+  TIPOS_RAPIDOS, dadosDeLocal, type DadosRapida, posicionarRoda, precisaLembrar, urlStreetView, type OrigemNota, type Resolucao, type TipoRapido,
 } from '../dominio/notaRapida';
 import { efeitoDe, runAt, type Proposta } from '../dominio/propostas';
 import { trColor, trShort } from '../dominio/solucoes';
@@ -562,7 +563,7 @@ function pintarTexto(m: Menu) {
   raiz.querySelector('[data-a=salvar]')!.addEventListener('click', () => {
     const texto = ta.value.trim();
     limparRascunho();
-    m.res = resolverLocal(E.P as LocP[], m.lat, m.lng, m.precisao);
+    m.res = resolverPonto(m.lat, m.lng, m.origem, m.precisao);
     gravarNota('observacao', texto);
   });
   ta.focus();
@@ -574,7 +575,7 @@ export function recuperarRascunho() {
   if (!r || !r.texto.trim() || menu || !E.mapReady && !getMap()) return;
   const map = getMap(), box = map.getCanvasContainer().getBoundingClientRect(), s = stage().getBoundingClientRect(), p = map.project([r.lng, r.lat]);
   const a = area(), pt = { x: Math.min(a.w - 20, Math.max(20, box.left - s.left + p.x)), y: Math.min(a.h - 20, Math.max(20, box.top - s.top + p.y)) };
-  const res = resolverLocal(E.P as LocP[], r.lat, r.lng, r.precisao);
+  const res = resolverPonto(r.lat, r.lng, r.origem, r.precisao);
   menu = { fase: 'texto', lng: r.lng, lat: r.lat, pt, origem: r.origem, precisao: r.precisao, res, modo: 'nova', passos: [], rotulo: '', voltar: 'salvo', rascTexto: r.texto };
   pintar();
 }
@@ -681,7 +682,7 @@ function pintarEditar(m: Menu) {
       if (r) { m.modo = 'editar'; m.fase = 'solucao'; pintar(); return; }
       const nn = n!, nova: TipoRapido = nn.rapida!.tipo === 'dreno_mais' ? 'dreno_menos' : 'dreno_mais', antiga = nn.rapida!.tipo;
       nn.rapida!.tipo = nova; db.gravar('notes', nn); refreshNotesLayer(); if (E.tab === 'notas') renderNotes();
-      m.passos.push(() => { nn.rapida!.tipo = antiga; db.gravar('notes', nn); if (E.tab === 'notas') renderNotes(); });
+      m.passos.push(() => { nn.rapida!.tipo = antiga; db.gravar('notes', nn); refreshNotesLayer(); if (E.tab === 'notas') renderNotes(); });
       m.rotulo = esc(TIPOS_RAPIDOS[nova].rotulo);
       concluir(m);
     } else if (a === 'estender') { m.fase = 'estender'; pintar(); }
@@ -722,7 +723,7 @@ function abrirParametros() {
 /* ---------------------------------------------------------------- */
 /** Abre o menu circular no ponto (lng, lat), que está em pt na tela (relativo ao mapa). */
 export function abrirMenuNota(lng: number, lat: number, pt: { x: number; y: number }, origem: OrigemNota, precisao: number | null) {
-  const res = resolverLocal(E.P as LocP[], lat, lng, precisao);
+  const res = resolverPonto(lat, lng, origem, precisao);
   menu = { fase: 'principal', lng, lat, pt, origem, precisao, res, modo: 'nova', passos: [], rotulo: '', voltar: 'salvo' };
   pintar();
 }
@@ -798,7 +799,7 @@ export function initNotaRapida() {
     anel.style.setProperty('--nr-dur', Math.max(100, dur - PRESSAO_ATRASO_MS) + 'ms');
     clearTimeout(sai);
     anel.hidden = false; anel.classList.remove('nr-roda', 'nr-sai'); void anel.getBoundingClientRect(); anel.classList.add('nr-roda');
-    const res = resolverLocal(E.P as LocP[], ll.lat, ll.lng, null), l = res.local;
+    const res = resolverPonto(ll.lat, ll.lng, 'pressao', null), l = res.local;
     live.textContent = res.estado === 'sem-planilha' ? 'Trecho não definido' : res.estado === 'fora' || !l ? 'Fora do trecho'
       : `km ${l.p.kmLab[l.i]} · ${l.lane === 0 ? 'Acost.' : l.lane === null ? 'fora da pista' : 'Fx ' + l.lane}`;
     // deslocado para fora do dedo: acima do anel, ou abaixo quando o ponto está perto do topo

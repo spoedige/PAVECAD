@@ -228,6 +228,7 @@ async function replicarAjustes(origem: AppProj, depois: () => void) {
 export function renderLarguras(body: HTMLElement, fixo: string | null = null) {
   if (!E.P.length) { body.innerHTML = '<div class="empty"><b>Nenhuma planilha aberta</b>Abra uma planilha no mapa para editar as larguras.</div>'; return; }
   const p = getP(fixo ?? pidLarg ?? '') ?? getP(E.settingsPid ?? '') ?? E.P[0];
+  if (pidLarg !== p.id) kmPrevia = null; // outra planilha: a prévia volta para um km dela
   pidLarg = p.id;
   const N = p.rowsPlanilha.reduce((m, r) => Math.max(m, r.widths.length), 0);
   const padrao = larguraPadrao(p.rowsPlanilha);
@@ -278,7 +279,7 @@ export function renderLarguras(body: HTMLElement, fixo: string | null = null) {
     const k = parseKmTexto((e.target as HTMLInputElement).value);
     if (k === null) { toast('Use o formato 59+740 ou 59,74'); return; }
     kmPrevia = kmReal(k);
-    $('#lgSvg').innerHTML = previaSecao(p, k, fixo ? LARGURA_PAINEL : 640);
+    $('#lgSvg').innerHTML = previaSecao(p, kmPrevia, fixo ? LARGURA_PAINEL : 640);
   };
   body.querySelectorAll<HTMLElement>('[data-del]').forEach((b) => (b.onclick = async () => {
     await aplicarAjustes(p, p.ajustes.filter((a) => a.id !== b.dataset.del));

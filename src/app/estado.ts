@@ -32,6 +32,8 @@ export interface AppProj extends Project {
   /** Linhas como vieram da planilha. `rows` já traz os ajustes de largura aplicados. */
   rowsPlanilha: Row[];
   ajustes: AjusteLargura[];
+  /** Linhas com que o mapa está desenhado, quando diferem de `rows` (supressão ligada: faixas suprimidas sem largura). */
+  rowsMapa?: Row[];
   /** Eixo como veio da planilha, em metros projetados. `x` e `y` já trazem o deslocamento longitudinal. */
   x0: Float64Array;
   y0: Float64Array;

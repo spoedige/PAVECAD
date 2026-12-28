@@ -1,9 +1,8 @@
-import { setPainel } from './layout';
-import { setTab } from './paineis';
+import { abrirPainelNaAba } from './painel';
 import { $ } from './ui';
 
 /** O pino da barra de ferramentas só abre a aba Revisão (Ver notas). Criar nota é pelo menu pressionável; exportar, pela aba Exportar. */
-export const verNotas = () => { setPainel(false); setTab('notas'); };
+export const verNotas = () => abrirPainelNaAba('notas');
 
 /** Contador no botão: "Ver notas (N)" no nome acessível e um número pequeno quando houver notas ou alterações. */
 export function atualizarContadorNotas(n: number) {
