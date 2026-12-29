@@ -33,7 +33,7 @@ export const pressaoMs = (): number => {
 };
 const TAM = 64;
 /** Bolinhas da roda principal (7 itens) e do segundo nível. */
-const TAM_PRINCIPAL = 56, TAM_CONFIRMAR = 76;
+const TAM_PRINCIPAL = 64, TAM_CONFIRMAR = 76;
 /** "Confirmar antes de gravar": ligada por padrão. Desligada, um toque grava e a roda mostra Estender, Observação e Desfazer. */
 export const CHAVE_CONFIRMAR = 'pavecad-confirmar-gravar';
 export const confirmarAntes = (): boolean => { try { return localStorage.getItem(CHAVE_CONFIRMAR) !== '0'; } catch { return true; } };
@@ -60,6 +60,7 @@ const IC = {
   alterar: SVG('<path d="M3 15l9 4.5 9-4.5M3 11l9 4.5 9-4.5L12 6.5z"/><path d="M8 3.5h8m-2-2 2 2-2 2"/>'),
   parametros: SVG('<path d="M5 4h14v16H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/>'),
   streetview: SVG('<circle cx="12" cy="5.5" r="2.5"/><path d="M7 21v-6.5a5 5 0 0 1 10 0V21M9.5 21v-4M14.5 21v-4"/>'),
+  sai: '<svg class="nr-sai-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>',
   outros: SVG('<path d="M5 12h.01M12 12h.01M19 12h.01"/>'),
   estender: SVG('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
   obs: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
@@ -162,7 +163,7 @@ function roda(itens: Bolha[], centro: string, o: { tam?: number; raio?: number; 
   const cab = o.centroBtn ? `<button type="button" class="nr-centro nr-centro-b" data-a="pronto" style="left:${c.x}px;top:${c.y}px">${centro}</button>`
     : `<div class="nr-centro" role="status" style="left:${c.x}px;top:${c.y}px">${centro}</div>`;
   const legenda = m.fase === 'principal'
-    ? `<div class="nr-cap${m.res.avisoPrecisao || m.aviso ? ' aviso' : ''}" style="left:${Math.min(area().w - 84, Math.max(84, m.pt.x))}px;top:${m.pt.y + (r.angulo >= 0 && r.angulo <= 180 ? -34 : 16)}px">${m.aviso ? esc(m.aviso) : textoDoLocal(m) + aviso}</div>` : '';
+    ? `<div class="nr-cap${m.res.avisoPrecisao || m.aviso ? ' aviso' : ''}" style="left:${Math.min(area().w - 84, Math.max(84, m.pt.x))}px;top:${m.pt.y + (r.angulo >= 0 && r.angulo <= 180 ? -46 : 24)}px">${m.aviso ? esc(m.aviso) : textoDoLocal(m) + aviso}</div>` : '';
   raiz.innerHTML = `<div class="nr-fundo" id="nrFundo"></div><div class="nr-ponto" style="left:${m.pt.x}px;top:${m.pt.y}px"></div>${r.deslocada || m.fase !== 'principal' ? cab : ''}${bolhas(itens, r, tam)}${legenda}`;
   raiz.hidden = false;
   raiz.querySelector('#nrFundo')!.addEventListener('pointerdown', (e) => { e.preventDefault(); fecharOuDescartar(); });
@@ -200,7 +201,7 @@ function pintarPrincipal(m: Menu) {
     { id: 'Ver conserva', attr: 'data-t="conserva"', cls: 'nr-p', tam: t, html: ICONE.conserva + nomeBolha('Ver', 'conserva') },
     { id: 'Observação', attr: 'data-t="observacao"', cls: 'nr-p', tam: t, html: ICONE.observacao + '<span>Observação</span>' },
     { id: 'Foto', attr: 'data-t="foto"', cls: 'nr-p', tam: t, html: ICONE.foto + '<span>Foto</span>' },
-    { id: 'Street View', attr: 'data-t="streetview"', cls: 'nr-p', tam: t, html: IC.streetview + nomeBolha('Street', 'View') },
+    { id: 'Street View', titulo: 'Street View (abre em outra aba)', attr: 'data-t="streetview"', cls: 'nr-p', tam: t, html: IC.streetview + nomeBolha('Street', `View${IC.sai}`) },
   ], '', { passoMin: 34 });
   alvoClique('.nr-op', (b) => {
     const t = b.dataset.t!;
