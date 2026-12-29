@@ -1,3 +1,4 @@
+import { IC, pequeno } from './icones';
 import { registrarErro } from './diagnostico';
 import { kmLabel } from '../formats';
 import * as catalogo from '../dominio/catalogo';
@@ -45,30 +46,9 @@ const DESCARTE_MS = 5000;
 /** Quanto tempo a roda fica aberta depois de gravar, com Estender, Observação e Desfazer. */
 const POS_GRAVAR_MS = 5000;
 
-const SVG = (d: string) => `<svg viewBox="0 0 24 24" class="i">${d}</svg>`;
 /** Ícones das notas por forma, não só por cor: solução (camadas) com mais ou menos; dreno (gota) com mais ou menos. */
 export const ICONE: Record<TipoRapido, string> = {
-  melhorar: SVG('<path d="M3 15l9 4.5 9-4.5M3 11l9 4.5 9-4.5L12 6.5z"/><path d="M12 1.5v4M10 3.5h4"/>'),
-  retirar: SVG('<path d="M3 15l9 4.5 9-4.5M3 11l9 4.5 9-4.5L12 6.5z"/><path d="M10 3.5h4"/>'),
-  dreno_mais: SVG('<path d="M12 3c3 3.8 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0C6.5 9.6 9 6.8 12 3z"/><path d="M12 11v5M9.5 13.5h5"/>'),
-  dreno_menos: SVG('<path d="M12 3c3 3.8 5.5 6.6 5.5 10a5.5 5.5 0 0 1-11 0C6.5 9.6 9 6.8 12 3z"/><path d="M9.5 13.5h5"/>'),
-  conserva: SVG('<path d="M14.5 4.5a4 4 0 0 0-4.7 5.2L4 15.5 8.5 20l5.8-5.8a4 4 0 0 0 5.2-4.7l-2.6 2.6-2.6-.7-.7-2.6z"/>'),
-  observacao: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
-  foto: SVG('<path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/>'),
-};
-const IC = {
-  alterar: SVG('<path d="M3 15l9 4.5 9-4.5M3 11l9 4.5 9-4.5L12 6.5z"/><path d="M8 3.5h8m-2-2 2 2-2 2"/>'),
-  parametros: SVG('<path d="M5 4h14v16H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/>'),
-  streetview: SVG('<circle cx="12" cy="5.5" r="2.5"/><path d="M7 21v-6.5a5 5 0 0 1 10 0V21M9.5 21v-4M14.5 21v-4"/>'),
-  sai: '<svg class="nr-sai-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>',
-  outros: SVG('<path d="M5 12h.01M12 12h.01M19 12h.01"/>'),
-  estender: SVG('<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>'),
-  obs: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
-  desfazer: SVG('<path d="M9 7 4 12l5 5"/><path d="M4 12h10a6 6 0 0 1 0 12"/>'),
-  sentido: SVG('<path d="M4 9h14l-3-3M20 15H6l3 3"/>'),
-  excluir: SVG('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),
-  ok: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
-  alterarNota: SVG('<path d="M7 4v16M7 4 4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3"/>'),
+  melhorar: IC.melhorar, retirar: IC.retirar, dreno_mais: IC.drenoMais, dreno_menos: IC.drenoMenos, conserva: IC.conserva, observacao: IC.obs, foto: IC.cam,
 };
 
 type Fase = 'principal' | 'solucao' | 'outros' | 'confirmar' | 'salvo' | 'estender' | 'obs' | 'texto' | 'foto' | 'verfoto' | 'editar' | 'param';
@@ -201,7 +181,7 @@ function pintarPrincipal(m: Menu) {
     { id: 'Ver conserva', attr: 'data-t="conserva"', cls: 'nr-p', tam: t, html: ICONE.conserva + nomeBolha('Ver', 'conserva') },
     { id: 'Observação', attr: 'data-t="observacao"', cls: 'nr-p', tam: t, html: ICONE.observacao + '<span>Observação</span>' },
     { id: 'Foto', attr: 'data-t="foto"', cls: 'nr-p', tam: t, html: ICONE.foto + '<span>Foto</span>' },
-    { id: 'Street View', titulo: 'Street View (abre em outra aba)', attr: 'data-t="streetview"', cls: 'nr-p', tam: t, html: IC.streetview + nomeBolha('Street', `View${IC.sai}`) },
+    { id: 'Street View', titulo: 'Street View (abre em outra aba)', attr: 'data-t="streetview"', cls: 'nr-p', tam: t, html: IC.streetview + nomeBolha('Street', `View${pequeno(IC.sai)}`) },
   ], '', { passoMin: 34 });
   alvoClique('.nr-op', (b) => {
     const t = b.dataset.t!;
@@ -256,7 +236,7 @@ function pintarSolucao(m: Menu) {
     html: `<i class="nr-sw" style="background:${sw(c)}"></i><b>${esc(c)}</b><span>${esc(trShort(c))}</span>`,
   }));
   itens.push({ id: 'Sem intervenção', attr: 'data-s="-"', cls: 'nr-s', off: atual === '-', html: `<i class="nr-sw" style="background:${cssv('--none')}"></i><span class="nr-2l">Sem<br>intervenção</span>` });
-  itens.push({ id: 'Outros', attr: 'data-s="__outros"', cls: 'nr-s', html: `${IC.outros}<span>Outros</span>` });
+  itens.push({ id: 'Outros', attr: 'data-s="__outros"', cls: 'nr-s', html: `${IC.mais}<span>Outros</span>` });
   roda(itens, `<small>Atual</small><b>${esc(atual === '-' ? 'Sem intervenção' : atual)}</b>`, { raio: 124 });
   alvoClique('.nr-op', (b) => {
     const s = b.dataset.s!;
@@ -400,10 +380,10 @@ function desfazerTudo(m: Menu) {
 
 function pintarSalvo(m: Menu) {
   const itens: Bolha[] = [];
-  if (m.prop) itens.push({ id: 'Estender', attr: 'data-a="estender"', html: IC.estender + '<span>Estender</span>' });
-  if (m.prop || m.nota) itens.push({ id: 'Observação', attr: 'data-a="obs"', html: IC.obs + '<span>Observação</span>' });
-  itens.push({ id: 'Desfazer', attr: 'data-a="desfazer"', cls: 'nr-d', html: IC.desfazer + '<span>Desfazer</span>' });
-  if (m.res.outro && m.regravar) itens.push({ id: 'Trocar sentido', attr: 'data-a="sentido"', html: IC.sentido + nomeBolha('Trocar', 'sentido') });
+  if (m.prop) itens.push({ id: 'Estender', attr: 'data-a="estender"', cls: 'nr-p', html: IC.estender + '<span>Estender</span>' });
+  if (m.prop || m.nota) itens.push({ id: 'Observação', attr: 'data-a="obs"', cls: 'nr-p', html: IC.obs + '<span>Observação</span>' });
+  itens.push({ id: 'Desfazer', attr: 'data-a="desfazer"', cls: 'nr-p nr-d', html: IC.desfazer + '<span>Desfazer</span>' });
+  if (m.res.outro && m.regravar) itens.push({ id: 'Trocar sentido', attr: 'data-a="sentido"', cls: 'nr-p', html: IC.trocar + nomeBolha('Trocar', 'sentido') });
   roda(itens, `<b>${m.rotulo.startsWith('Excluída') ? '' : 'Salvo'}</b><small>${m.rotulo}</small>`);
   agendar();
   alvoClique('.nr-op', (b) => {
@@ -667,12 +647,12 @@ function pintarEditar(m: Menu) {
   const ehFoto = n?.rapida?.tipo === 'foto';
   if (ehFoto) {
     itens.push({ id: 'Ver foto', attr: 'data-a="verfoto"', html: ICONE.foto + nomeBolha('Ver', 'foto') });
-    itens.push({ id: 'Trocar foto', attr: 'data-a="trocarfoto"', html: ICONE.foto + nomeBolha('Trocar', 'foto') });
+    itens.push({ id: 'Trocar foto', attr: 'data-a="trocarfoto"', cls: 'nr-p', html: ICONE.foto + nomeBolha('Trocar', 'foto') });
   }
-  if (r || dreno) itens.push({ id: 'Alterar', attr: 'data-a="alterar"', html: (r ? IC.alterar : IC.alterarNota) + '<span>Alterar</span>' });
-  if (r) itens.push({ id: 'Estender', attr: 'data-a="estender"', html: IC.estender + '<span>Estender</span>' });
-  itens.push({ id: 'Observação', attr: 'data-a="obs"', html: IC.obs + '<span>Observação</span>' });
-  itens.push({ id: 'Excluir', attr: 'data-a="excluir"', cls: 'nr-d', html: IC.excluir + '<span>Excluir</span>' });
+  if (r || dreno) itens.push({ id: 'Alterar', attr: 'data-a="alterar"', cls: 'nr-p', html: (r ? IC.alterar : IC.alterarNota) + '<span>Alterar</span>' });
+  if (r) itens.push({ id: 'Estender', attr: 'data-a="estender"', cls: 'nr-p', html: IC.estender + '<span>Estender</span>' });
+  itens.push({ id: 'Observação', attr: 'data-a="obs"', cls: 'nr-p', html: IC.obs + '<span>Observação</span>' });
+  itens.push({ id: 'Excluir', attr: 'data-a="excluir"', cls: 'nr-p nr-d', html: IC.trash + '<span>Excluir</span>' });
   const resumo = r ? `${esc(trShort(r.from))} → ${esc(trShort(r.to))}` : n?.rapida ? esc(TIPOS_RAPIDOS[n.rapida.tipo].rotulo) : 'Nota';
   roda(itens, `<small>${r ? 'Alteração' : 'Nota'}</small><b>${resumo}</b>`);
   alvoClique('.nr-op', (b) => {

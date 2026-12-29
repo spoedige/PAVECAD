@@ -47,7 +47,7 @@ html.vazio #btnFile{background:var(--accent);color:var(--accent-ink);border-colo
 .lpop button[aria-selected="true"]{background:var(--fill)}
 .lpop button[disabled]{color:var(--muted);font-weight:500;cursor:default}
 .lpop small{font-weight:500;color:var(--muted);font-size:13px}
-.lpop .i{width:16px;height:16px;color:var(--accent)}
+.lpop .i{width:18px;height:18px;color:var(--accent)}
 .hud:has(.lpop:not([hidden])){z-index:9}
 .leftcol .layerbox,.leftcol #escalahost{pointer-events:auto}
 

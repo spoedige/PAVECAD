@@ -53,7 +53,7 @@ export function renderModes() {
   document.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => {
     const k = b.dataset.m as ModeKey, i = vis.indexOf(k), sem = i < 0 && E.P.length > 0;
     b.disabled = sem;
-    b.innerHTML = `<span>${ROTULO_CAMADA[k]}</span>${sem ? '<small>sem dado</small>' : k === E.mode ? '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : ''}`;
+    b.innerHTML = `<span>${ROTULO_CAMADA[k]}</span>${sem ? '<small>sem dado</small>' : k === E.mode ? IC.ok : ''}`;
     b.title = sem ? 'Sem dado nas planilhas carregadas' : `${DESCRICAO_MODO[k]}${i >= 0 ? `. Atalho: ${i + 1}` : ''}`;
     b.setAttribute('aria-selected', String(k === E.mode));
   });

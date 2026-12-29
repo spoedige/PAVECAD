@@ -6,6 +6,7 @@ import { ICONE } from './notaRapida';
 import * as db from './persist';
 import { refreshNotesLayer, renderNotes } from './revisao';
 import { esc, toast, toastAcao } from './ui';
+import { IC } from './icones';
 
 /** Itens das notas rápidas na lista de ocorrências da aba Revisão: ícone do tipo, km e hora, toque para ir ao local, observação, resolvida e excluir. */
 const obsAberta = new Set<string>();
@@ -25,9 +26,9 @@ export function itemNotaHtml(n: Nota): string {
     <div class="row nri-l"><button type="button" class="nri-go" data-nv="${n.id}" aria-label="Ir ao local: ${esc(t.rotulo)}, ${onde}">
         <span class="nrl-ic" aria-hidden="true">${mini || ICONE[r.tipo]}</span>
         <span class="grow"><b class="num">${onde}</b><span class="muted nri-s">${esc(t.rotulo)} · ${hora(n.t)}${r.origem === 'gps' ? ' · GPS' : ''}${sit}</span>${n.text ? `<span class="nri-obs">${esc(n.text)}</span>` : ''}</span></button>
-      <button type="button" class="iconbtn" data-nobs="${n.id}" aria-label="Observação" aria-expanded="${aberta}" title="Observação"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
-      <button type="button" class="iconbtn" data-nres="${n.id}" aria-label="${rotRes}" title="${rotRes}"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
-      <button type="button" class="iconbtn" data-nx="${n.id}" aria-label="Excluir nota" title="Excluir"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button></div>
+      <button type="button" class="iconbtn" data-nobs="${n.id}" aria-label="Observação" aria-expanded="${aberta}" title="Observação">${IC.obs}</button>
+      <button type="button" class="iconbtn" data-nres="${n.id}" aria-label="${rotRes}" title="${rotRes}">${IC.ok}</button>
+      <button type="button" class="iconbtn" data-nx="${n.id}" aria-label="Excluir nota" title="Excluir">${IC.trash}</button></div>
     ${aberta ? `<div class="nri-obsrow"><input type="text" data-nobsin="${n.id}" enterkeyhint="done" autocomplete="off" placeholder="Observação" aria-label="Observação da nota" value="${esc(n.text)}"><button type="button" class="btn p" data-nobsok="${n.id}">OK</button></div>` : ''}</div>`;
 }
 

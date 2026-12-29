@@ -15,6 +15,7 @@ import { ORCAMENTO, alinhado, cabeRotuloInterno, dentroDoOrcamento, direcaoNaTel
 import { E, H, NOTE_CATS, getP, kmFmt, kmReal, padraoAtivo, padraoDosPares, projName, suprimidosDe, visibleProjects, type AppProj, type FocoPred } from './estado';
 import { ehCelular } from './layout';
 import { $, cssv, esc, fmt, syncSeg, toast } from './ui';
+import { IC } from './icones';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Expr = any;
@@ -484,7 +485,7 @@ export function renderLegend() {
   }
   if (!legAberta) return;
   const el = $('#legend');
-  let h = `<div class="leghead"><h4 title="${esc(DESCRICAO_MODO[E.mode])}">${title}</h4><button class="iconbtn" id="legFechar" type="button" aria-label="Fechar legenda" title="Fechar"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button></div>`;
+  let h = `<div class="leghead"><h4 title="${esc(DESCRICAO_MODO[E.mode])}">${title}</h4><button class="iconbtn" id="legFechar" type="button" aria-label="Fechar legenda" title="Fechar">${IC.x}</button></div>`;
   h += `<ul title="Toque em um item para ocultar. Cor mais clara = 50% da área">` +
     items.map((it) => `<li><button type="button" data-k="${esc(it.key)}" aria-pressed="${!E.dim.has(it.key)}"><span class="sw${padraoDe(it) ? ' ' + padraoDe(it) : ''}" style="background-color:${it.c}"></span>${esc(it.s)}</button></li>`).join('') + '</ul>';
   h += `<p class="legnote">${esc(DESCRICAO_MODO[E.mode])}<br>${ABREVIACOES_FAIXA}${items.some((i) => padraoDe(i) === 'crit') ? '<br>Hachura diagonal: classe crítica' : ''}${items.some((i) => padraoDe(i) === 'pontos') ? '<br>Pontos: GAP' : ''}${items.some((i) => padraoDe(i) === 'linhas') ? '<br>Linhas: Micro' : ''}</p>`;

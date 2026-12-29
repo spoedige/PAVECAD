@@ -3,6 +3,7 @@ import { IND, IND_KEYS, Q5, Q5F, type IndKey } from '../dominio/indicadores';
 import { trColor } from '../dominio/solucoes';
 import { E, kmFmt, projName, type AppProj } from './estado';
 import { cssv, esc, fmt, toast } from './ui';
+import { IC } from './icones';
 
 /** "Ver parâmetros": cartão com o que há sob o ponto pressionado, por faixa, e o CSV só desse recorte.
  *  Não grava nota nem proposta e não guarda estado fora do cartão. */
@@ -30,7 +31,7 @@ export function montarLevantamento(host: HTMLElement, p: AppProj, i: number, lan
         <td class="num">${t.larg === null ? '–' : fmt(t.larg, 2)}</td><td class="num">${fmt(t.area, 0)}</td>${usados.map((k) => celula(k, t.ind[k])).join('')}</tr>`
       + (detalhe && t.camadas.length ? `<tr class="cam"><td></td><td colspan="${4 + usados.length}">${t.camadas.map(([k, v]) => `<span><span class="muted">${esc(k)}</span> ${esc(v)}</span>`).join('')}</td></tr>` : '')).join('');
     card.innerHTML = `<div class="nr-card-top"><div><b class="num">km ${esc(p.kmLab[i])}</b><span class="muted"> · ${esc(projName(p))}</span></div>
-        <button type="button" class="nr-x" data-a="fechar" aria-label="Fechar">×</button></div>
+        <button type="button" class="nr-x" data-a="fechar" aria-label="Fechar">${IC.x}</button></div>
       <div class="nr-chips" role="group" aria-label="Alcance">${ALCANCES.map((a) => `<button type="button" class="nr-chip" data-m="${a.m}" aria-pressed="${a.m === alcance}">${a.rotulo}</button>`).join('')}</div>
       <div class="nr-tab"><table><thead><tr><th>Faixa</th><th>Km</th><th>Solução</th><th>Larg. (m)</th><th>Área (m²)</th>${usados.map((k) => `<th>${esc(IND[k].label.replace(' máx', ''))}</th>`).join('')}</tr></thead><tbody>${linhas}</tbody></table></div>
       <div class="nr-card-fim"><button type="button" class="btn p" data-a="copiar">Copiar levantamento</button></div>`;
