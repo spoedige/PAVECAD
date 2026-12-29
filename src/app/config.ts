@@ -238,13 +238,13 @@ export function renderLarguras(body: HTMLElement, fixo: string | null = null) {
   const ajustes = p.ajustes;
   const outras = E.P.filter((q) => q !== p);
   body.innerHTML = `
-    <div><h2 class="h2">Largura das faixas</h2>
+    <div>${fixo ? '' : '<h2 class="h2">Largura das faixas</h2>'}
       <p class="lead">A planilha é o valor padrão. Por cima dela você edita por planilha e faixa, ou por faixa de km (por exemplo, Fx 1 com 3,50 m do km 120 ao 135). A geometria no mapa e as áreas calculadas aqui recalculam.</p></div>
     <div class="cfg-warn"><b>As quantidades da planilha original não mudam.</b><span class="note">Aba Quantidades e Orçamento seguem os valores do arquivo. Só o que o app calcula (mapa, áreas do Resumo e das propostas) usa as larguras ajustadas.</span></div>
     <div class="cfg-card">
       <div class="cfg-row">
         ${fixo ? `<p class="note" style="margin:0">Planilha: <b>${esc(projName(p))}</b> (a primeira marcada acima)</p>` : `<label>Planilha<select class="in" id="lgProj">${E.P.map((q) => `<option value="${q.id}">${esc(projName(q))}</option>`).join('')}</select></label>`}
-        <label>Coordenada está na<select class="in" id="lgOrg"><option value="edge">Borda da Fx 1 (0 m)</option><option value="axis">Eixo da Fx 1</option></select></label>
+        ${fixo ? '' : '<label>Coordenada está na<select class="in" id="lgOrg"><option value="edge">Borda da Fx 1 (0 m)</option><option value="axis">Eixo da Fx 1</option></select></label>'}
       </div>
       <div class="chips">${padrao.map((q) => `<span class="chip">${nomeFaixa(q.lane)} · ${numStr(q.largura)} m na planilha</span>`).join('')}</div>
       <p class="note num">Faixas de ${fmt(kmIni, 0)} a ${fmt(kmFim, 0)} km. ${alt ? `${alt.toLocaleString('pt-BR')} segmentos de 20 m com largura diferente da planilha.` : 'Nenhum ajuste ativo.'}</p>
@@ -272,9 +272,9 @@ export function renderLarguras(body: HTMLElement, fixo: string | null = null) {
       <div id="lgSvg">${previaSecao(p, kmPrevia, fixo ? LARGURA_PAINEL : 640)}</div></div>`;
 
   if (!fixo) $<HTMLSelectElement>('#lgProj').value = p.id;
-  $<HTMLSelectElement>('#lgOrg').value = p.opts.origin;
+  if (!fixo) $<HTMLSelectElement>('#lgOrg').value = p.opts.origin;
   if (!fixo) $('#lgProj').onchange = (e) => { pidLarg = (e.target as HTMLSelectElement).value; kmPrevia = null; renderLarguras(body); };
-  $('#lgOrg').onchange = (e) => { p.opts.origin = (e.target as HTMLSelectElement).value as 'edge' | 'axis'; void regeometrar(p).then(() => renderLarguras(body, fixo)); };
+  if (!fixo) $('#lgOrg').onchange = (e) => { p.opts.origin = (e.target as HTMLSelectElement).value as 'edge' | 'axis'; void regeometrar(p).then(() => renderLarguras(body, fixo)); };
   $('#lgPv').onchange = (e) => {
     const k = parseKmTexto((e.target as HTMLInputElement).value);
     if (k === null) { toast('Use o formato 59+740 ou 59,74'); return; }

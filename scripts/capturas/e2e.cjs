@@ -1684,7 +1684,7 @@ const TESTES = {
       assert.equal(await pg.locator('#nr button').count(), 8, 'só as oito opções');
       const op = await pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return { t: e.dataset.t, w: Math.round(r.width), h: Math.round(r.height), dentro: r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom, txt: e.innerText.replace(/\s+/g, ' ').trim(), svg: !!e.querySelector('svg') }; }));
       assert.deepEqual(op.map((x) => x.t), ['alterar', 'dreno_mais', 'dreno_menos', 'parametros', 'conserva', 'observacao', 'foto', 'streetview']);
-      assert.ok(op.every((x) => x.w === 56 && x.h === 56 && x.dentro && x.svg), 'oito alvos de 56 px, com ícone, dentro da tela: ' + JSON.stringify(op));
+      assert.ok(op.every((x) => x.w === 64 && x.h === 64 && x.dentro && x.svg), 'oito alvos de 64 px, com ícone, dentro da tela: ' + JSON.stringify(op));
       assert.deepEqual(op.map((x) => x.txt), ['Alterar solução', 'Colocar dreno', 'Retirar dreno', 'Ver parâmetros', 'Ver conserva', 'Observação', 'Foto', 'Street View']);
       assert.match(await pg.textContent('#nr .nr-cap'), /km \d+\+\d{3} · Fx 1/);
       await pg.click('#nr .nr-op[data-t=dreno_menos]'); await pg.waitForTimeout(400);
@@ -1745,7 +1745,7 @@ const TESTES = {
       assert.equal(await pg.evaluate(() => window.__pavecad.E.notes.length), 0, 'nada gravado');
     }],
     ['nota rápida: o menu fica sempre dentro da tela, perto das bordas, nos quatro tamanhos', TODOS, async (pg) => {
-      const dentro = () => pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 && Math.round(r.width) === 56 && Math.round(r.height) === 56; }));
+      const dentro = () => pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 && Math.round(r.width) === 64 && Math.round(r.height) === 64; }));
       const caixa = await pg.evaluate(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
       for (const [fx, fy] of [[0.5, 0.5], [0.08, 0.5], [0.5, 0.2], [0.35, 0.42]]) {
         const x = caixa.l + (caixa.r - caixa.l) * fx, y = caixa.t + (caixa.b - caixa.t) * fy;
@@ -1753,7 +1753,7 @@ const TESTES = {
         if (!livre) continue; // coberto por um cartão da interface: o menu só abre sobre o mapa
         await pg.mouse.click(x, y, { button: 'right' }); await pg.waitForTimeout(250);
         const r = await dentro();
-        assert.equal(r.length, 8, `menu aberto em ${fx},${fy}`); assert.ok(r.every(Boolean), `os oito botões dentro da tela e com 56 px em ${fx},${fy}`);
+        assert.equal(r.length, 8, `menu aberto em ${fx},${fy}`); assert.ok(r.every(Boolean), `os oito botões dentro da tela e com 64 px em ${fx},${fy}`);
         await pg.keyboard.press('Escape'); await pg.waitForTimeout(150);
       }
     }],
@@ -1972,8 +1972,9 @@ const TESTES = {
     ['as rodas cabem em 360x640: menu principal e segunda roda inteiros dentro da tela, sem sobrepor, perto das bordas', ['1366x768'], async (pg) => {
       await pg.setViewportSize({ width: 360, height: 640 }); await pg.waitForTimeout(600);
       const caixa = await pg.evaluate(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
+      // as bolinhas são círculos: a folga é a distância entre centros menos os raios (os cantos dos retângulos são vazios e não recebem toque)
       const confere = async (rot, esperado) => {
-        const r = await pg.evaluate(() => { const s = document.querySelector('.stage').getBoundingClientRect(); const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, dentro: b.every((q) => q.left >= s.left - 0.5 && q.right <= s.right + 0.5 && q.top >= s.top - 0.5 && q.bottom <= s.bottom + 0.5), sobrepoe: b.some((q, i) => b.some((w, j) => j > i && q.left < w.right - 1 && q.right > w.left + 1 && q.top < w.bottom - 1 && q.bottom > w.top + 1)) }; });
+        const r = await pg.evaluate(() => { const s = document.querySelector('.stage').getBoundingClientRect(); const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, dentro: b.every((q) => q.left >= s.left - 0.5 && q.right <= s.right + 0.5 && q.top >= s.top - 0.5 && q.bottom <= s.bottom + 0.5), sobrepoe: b.some((q, i) => b.some((w, j) => j > i && Math.hypot((q.left + q.right - w.left - w.right) / 2, (q.top + q.bottom - w.top - w.bottom) / 2) < (q.width + w.width) / 2 + 4)) }; });
         assert.equal(r.n, esperado, rot + ': ' + r.n + ' bolhas'); assert.ok(r.dentro, rot + ': dentro da tela'); assert.ok(!r.sobrepoe, rot + ': sem sobreposição');
       };
       let abertos = 0;
@@ -2015,7 +2016,7 @@ const TESTES = {
       assert.equal(await pg.locator('#nr .nr-op').count(), 8, 'pressão por toque abre o menu');
       assert.ok((await pg.evaluate(() => window.__vibrou)).length >= 1, 'vibra ao abrir');
       assert.equal(await pg.evaluate(() => !!window.__pavecad.E.sel), false, 'não seleciona o segmento por baixo');
-      assert.equal(await pg.evaluate(() => document.querySelector('#nr .nr-op').getBoundingClientRect().width), 56);
+      assert.equal(await pg.evaluate(() => document.querySelector('#nr .nr-op').getBoundingClientRect().width), 64);
       await pg.keyboard.press('Escape'); await pg.waitForTimeout(200);
       await toque('touchStart', ponto.x, ponto.y);
       for (let i = 1; i <= 5; i++) await toque('touchMove', ponto.x + i * 6, ponto.y);
@@ -2810,7 +2811,7 @@ const TESTES = {
       const pontos = [[12, 70], [W - 12, 70], [W / 2, 70], [12, H / 2], [W - 12, H / 2], [12, H - 100], [W - 12, H - 100], [W / 2, H - 100]];
       for (const [x, y] of pontos) {
         await pg.mouse.click(Math.round(x), Math.round(y), { button: 'right' }); await pg.waitForTimeout(300);
-        const r = await pg.evaluate(() => { const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, fora: b.filter((q) => q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight).length, sob: b.some((q, i) => b.some((o, j) => j > i && q.left < o.right - 1 && q.right > o.left + 1 && q.top < o.bottom - 1 && q.bottom > o.top + 1)) }; });
+        const r = await pg.evaluate(() => { const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, fora: b.filter((q) => q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight).length, sob: b.some((q, i) => b.some((o, j) => j > i && Math.hypot((q.left + q.right - o.left - o.right) / 2, (q.top + q.bottom - o.top - o.bottom) / 2) < (q.width + o.width) / 2 + 4)) }; });
         assert.equal(r.n, 8, `menu em ${Math.round(x)},${Math.round(y)}`); assert.equal(r.fora, 0, `itens fora da tela em ${Math.round(x)},${Math.round(y)}`); assert.equal(r.sob, false, 'itens sobrepostos');
         await pg.keyboard.press('Escape'); await pg.waitForTimeout(150);
       }
@@ -3524,6 +3525,26 @@ const TESTES = {
       assert.deepEqual(r, [46, 28, 44]);
       const fora = await pg.evaluate(() => { const s = document.querySelector('#s-priv'); s.scrollIntoView({ block: 'center' }); const b = s.getBoundingClientRect(), x = b.x + b.width / 2; return [b.top - 6, b.bottom + 6].map((y) => document.elementFromPoint(x, y)?.id); });
       assert.deepEqual(fora, ['s-priv', 's-priv'], '6 px acima e abaixo ainda acionam a chave');
+    }],
+    ['roda principal: o texto cabe no círculo, a pílula do km fica afastada do ponto e o Street View avisa que abre outra aba', ['1366x768', 'cel-360x640'], async (pg) => {
+      const p = await centrarNaFaixa(pg, 0, 300, 1);
+      await pg.mouse.click(p.x, p.y, { button: 'right' }); await pg.waitForSelector('#nr .nr-cap'); await pg.waitForTimeout(300);
+      const r = await pg.evaluate(() => {
+        const cap = document.querySelector('.nr-cap').getBoundingClientRect(), pt = document.querySelector('.nr-ponto').getBoundingClientRect();
+        const largos = [...document.querySelectorAll('#nr .nr-op')].filter((b) => { const g = document.createRange(); g.selectNodeContents(b.querySelector('span')); return g.getBoundingClientRect().width > b.clientWidth - 4; }).map((b) => b.textContent);
+        return { folga: Math.max(cap.top - pt.bottom, pt.top - cap.bottom), largos, sv: document.querySelector('#nr [data-t=streetview]').getAttribute('aria-label') };
+      });
+      assert.ok(r.folga >= 12, 'folga da pílula: ' + r.folga);
+      assert.deepEqual(r.largos, []);
+      assert.match(r.sv, /outra aba/);
+    }],
+    ['Ajustes: limite e Unir faixas só respondem com a supressão ligada', ['1366x768'], async (pg) => {
+      await aba(pg, 'aj');
+      const off = () => pg.evaluate(() => [...document.querySelectorAll('#s-supkm button, #s-supun')].map((b) => b.disabled));
+      assert.ok((await off()).every(Boolean), 'desligada: sem efeito');
+      await pg.click('#s-sup'); assert.ok((await off()).every((x) => !x), 'ligada: liberadas');
+      await pg.click('#s-sup'); assert.ok((await off()).every(Boolean));
+      assert.equal(await pg.locator('#t-lg #lgOrg').count(), 0, 'a coordenada só aparece uma vez em Ajustes');
     }],
     ['Largura das faixas: trocar de planilha leva a prévia para um km da planilha nova', ['1366x768'], async (pg) => {
       const r = await pg.evaluate(async () => {
