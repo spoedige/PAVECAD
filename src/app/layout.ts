@@ -1,4 +1,5 @@
 import { $, gestoVertical, syncAllSegs } from './ui';
+import { IC } from './icones';
 
 /** Layout único: vale para qualquer tela (desktop, tablet e celular), seja mouse ou toque. O celular acrescenta a classe `celular` por cima. */
 export const MQ_UNICO = '(min-width: 0px)';
@@ -140,7 +141,7 @@ export function setPainel(recolher: boolean, salvar = true) {
   c.setAttribute('aria-label', recolher ? 'Expandir painel' : 'Recolher painel');
   c.setAttribute('title', recolher ? 'Expandir painel' : 'Recolher painel');
   c.setAttribute('aria-expanded', String(!recolher));
-  c.innerHTML = `<svg class="i" viewBox="0 0 24 24"><path d="${recolher ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'}"/></svg>`;
+  c.innerHTML = recolher ? IC.down : IC.up;
   if (salvar) try { localStorage.setItem(CHAVE_PAINEL, recolher ? '1' : '0'); } catch { /* sem storage */ }
 }
 

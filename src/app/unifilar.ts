@@ -2,7 +2,7 @@ import { agruparBlocos, type Lacuna } from '../dominio/blocosUnifilar';
 import { IND, Q5, Q5F } from '../dominio/indicadores';
 import { trColor, trOrder } from '../dominio/solucoes';
 import { E, H, kmVis, projName, rodoviaNome, type AppProj } from './estado';
-import { IC } from './icones';
+import { IC, pequeno } from './icones';
 import { getMap, grupoAtivo, select } from './mapa';
 import { $, cssv, esc, fmt, gestoVertical, toast } from './ui';
 import { ehCelular, ehUnico } from './layout';
@@ -288,7 +288,7 @@ export function initUnifilar() {
   try { E.uniCollapsed = localStorage.getItem('pavecad-uni') === '1'; } catch { /* sem storage */ }
   const recolher = (c: boolean) => {
     E.uniCollapsed = c;
-    tg.innerHTML = (c ? IC.up : IC.down).replace('class="i"', 'class="i" style="width:14px;height:14px"');
+    tg.innerHTML = pequeno(c ? IC.up : IC.down);
     tg.setAttribute('aria-label', c ? 'Expandir unifilar' : 'Recolher unifilar');
     tg.setAttribute('title', c ? 'Expandir unifilar' : 'Recolher unifilar');
     try { localStorage.setItem('pavecad-uni', c ? '1' : '0'); } catch { /* sem storage */ }

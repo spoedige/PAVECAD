@@ -7,7 +7,7 @@ import { eixoDaFaixa } from '../geometry/eixo';
 import { trColor, trLabel, trOrder } from '../dominio/solucoes';
 import { parseKmTexto } from '../formats/km';
 import { E, H, NOTE_CATS, getP, kmFmt, kmReal, projName, type AppProj, type Nota, type NoteCat } from './estado';
-import { IC } from './icones';
+import { IC, pequeno } from './icones';
 import { getMap, hitAt, renderLegend, select, setData } from './mapa';
 import * as db from './persist';
 import { lerBackupZip, restaurarBackup } from './backup';
@@ -406,7 +406,7 @@ export function renderNotes() {
       ${ed.loc ? `<div class="chips"><span class="chip">${esc(locDe(ed.loc).name)} · km ${esc(locDe(ed.loc).km)} · ${ed.loc.lane ? 'Fx ' + ed.loc.lane : 'Acost.'}</span></div>` : '<p class="note">Fora dos trechos carregados.</p>'}
       <div class="seg" id="catSeg" role="group" aria-label="Categoria" style="align-self:flex-start">${Object.entries(NOTE_CATS).map(([k, v]) => `<button data-c="${k}" aria-pressed="${ed.cat === k}">${v.l}</button>`).join('')}</div>
       <textarea id="noteText" placeholder="Descreva a ocorrência, a dúvida ou a decisão" aria-label="Texto da nota">${esc(ed.text)}</textarea>
-      <div class="photos">${ed.photos.map((src, i) => `<div><img src="${src}" alt="Foto ${i + 1}"><button data-ph="${i}" aria-label="Remover foto">${IC.x}</button></div>`).join('')}</div>
+      <div class="photos">${ed.photos.map((src, i) => `<div><img src="${src}" alt="Foto ${i + 1}"><button data-ph="${i}" aria-label="Remover foto">${pequeno(IC.x)}</button></div>`).join('')}</div>
       <div class="btns"><button class="btn" id="nPhoto">${IC.cam} Foto</button><button class="btn p" id="nSave">Salvar</button><button class="btn" id="nCancel">${ed.isNew ? 'Descartar' : 'Fechar'}</button>${ed.isNew ? '' : `<button class="btn d" id="nDel">${IC.trash} Excluir</button>`}</div></div></div>` : '';
   const list = E.notes.filter((n) => !n.rapida && (!ed || n.id !== ed.id)).sort((a, b) => b.t.localeCompare(a.t));
   el.innerHTML = `${form}${propsHtml()}${ocorrenciasHtml()}

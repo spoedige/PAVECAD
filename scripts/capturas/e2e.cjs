@@ -3537,6 +3537,9 @@ const TESTES = {
       assert.ok(r.folga >= 12, 'folga da pílula: ' + r.folga);
       assert.deepEqual(r.largos, []);
       assert.match(r.sv, /outra aba/);
+      // a roda que aparece depois de gravar segue a mesma regra
+      await pg.click('#nr .nr-op[data-t=dreno_mais]'); await pg.waitForSelector('#nr [data-a=desfazer]');
+      assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].filter((b) => { const g = document.createRange(); g.selectNodeContents(b.querySelector('span')); return g.getBoundingClientRect().width > b.clientWidth - 4; }).map((b) => b.textContent)), []);
     }],
     ['Ajustes: limite e Unir faixas só respondem com a supressão ligada', ['1366x768'], async (pg) => {
       await aba(pg, 'aj');
