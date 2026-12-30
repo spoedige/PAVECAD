@@ -8,7 +8,7 @@ import { refreshNotesLayer, renderNotes } from './revisao';
 import { esc, toast, toastAcao } from './ui';
 import { IC } from './icones';
 
-/** Itens das notas rápidas na lista de ocorrências da aba Revisão: ícone do tipo, km e hora, toque para ir ao local, observação, resolvida e excluir. */
+/** Itens das notas rápidas na lista de ocorrências da aba Vistoria: ícone do tipo, km e hora, toque para ir ao local, observação, resolvida e excluir. */
 const obsAberta = new Set<string>();
 
 const hora = (t: string) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });

@@ -1,3 +1,4 @@
+import { regravarVistoria } from './vistoria';
 import * as catalogo from '../dominio/catalogo';
 import { getLimites, IND, IND_KEYS, restaurarLimites, rotulosPara, setLimites, validarLimites, type IndKey, type Limites } from '../dominio/indicadores';
 import { LARGURA_ACOSTAMENTO, LARGURA_FAIXA, larguraPadrao, planejarCopia, validarAjuste, contarAlteradas, type AjusteLargura } from '../dominio/larguras';
@@ -372,6 +373,7 @@ async function renderDados(body: HTMLElement) {
       return;
     }
     db.limparStore('config');
+    regravarVistoria();
     catalogo.restaurarPadrao(true);
     restaurarLimites();
     E.ajustesSalvos = {};
@@ -385,7 +387,6 @@ async function renderDados(body: HTMLElement) {
 
 /* ---------------------------------------------------------------- */
 export function initConfig() {
-  $('#btnCfg').addEventListener('click', () => abrirConfig());
   $('#cfgClose').addEventListener('click', fecharConfig);
   document.querySelectorAll<HTMLElement>('#cfgTabs button').forEach((b) => b.addEventListener('click', () => { aba = b.dataset.ct as Aba; render(); }));
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && configAberta()) { e.stopPropagation(); fecharConfig(); } }, true);

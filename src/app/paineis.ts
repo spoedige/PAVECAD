@@ -11,7 +11,10 @@ import { CHAVE_PRESSAO, PRESSAO_OPCOES, confirmarAntes, definirConfirmarAntes, p
 import { ROTULO_CAMADA, atualizarChipCamada, guardarCamada } from './camadas';
 import { renderExp } from './exportar';
 import { aoSairDeAlinhar, renderAlinhar } from './alinhar';
-import { renderLarguras } from './config';
+import { abrirConfig, renderLarguras } from './config';
+import { definirPaleta, definirTema, paletaAtual, PALETAS, solForte, temaAtual, TEMAS, type Paleta, type Tema } from './aparencia';
+import { ehCelular, setPainel, sincronizarNav } from './layout';
+import { desenharVistoria, htmlAcoes, ligarAcoes, limparAlcance } from './vistoria';
 import { contadorSelecao, htmlSelecao, itemDe, ligarSelecao } from './selecaoPlanilhas';
 import { IC } from './icones';
 import { applyLayers, applyPaint, clearFocus, clearSel, fitAll, fitFocus, fitList, getMap, renderLegend, select, setBase, setFocus, setProjectData, stepSel, updateSelLayer, updateStakes, applyVisibility, temMapTiler } from './mapa';
@@ -29,11 +32,11 @@ const flyTo = (p: AppProj, i: number, zoom = 17.2) => { const r = p.rows[i]; get
 /* Abas                                                              */
 /* ---------------------------------------------------------------- */
 export function setTab(t: typeof E.tab) {
-  if (E.tab === 'aj' && t !== 'aj') aoSairDeAlinhar(); // o que o Alinhar não aplicou volta ao valor gravado
+  if (E.tab === 'proj' && t !== 'proj') aoSairDeAlinhar(); // o que o Alinhar não aplicou volta ao valor gravado
   E.tab = t;
-  document.querySelectorAll<HTMLElement>('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.t === t)));
-  for (const x of ['seg', 'ana', 'notas', 'exp', 'aj']) $(`#t-${x}`).hidden = x !== t;
-  syncSeg($('#tabs'));
+  for (const x of ['seg', 'ana', 'notas', 'proj', 'exp', 'aj']) $(`#t-${x}`).hidden = x !== t;
+  sincronizarNav();
+  if (t === 'proj') renderDash();
   if (t === 'ana') renderAna();
   if (t === 'notas') renderNotes();
   if (t === 'exp') renderExp();
@@ -53,7 +56,7 @@ export function renderModes() {
   document.querySelectorAll<HTMLButtonElement>('#modes button').forEach((b) => {
     const k = b.dataset.m as ModeKey, i = vis.indexOf(k), sem = i < 0 && E.P.length > 0;
     b.disabled = sem;
-    b.innerHTML = `<span>${ROTULO_CAMADA[k]}</span>${sem ? '<small>sem dado</small>' : k === E.mode ? IC.ok : ''}`;
+    b.innerHTML = `<span>${ROTULO_CAMADA[k]}</span>${sem ? '<small>sem dado</small>' : ''}`;
     b.title = sem ? 'Sem dado nas planilhas carregadas' : `${DESCRICAO_MODO[k]}${i >= 0 ? `. Atalho: ${i + 1}` : ''}`;
     b.setAttribute('aria-selected', String(k === E.mode));
   });
@@ -80,8 +83,10 @@ export function renderAll() {
   renderAna();
   renderNotes();
   renderExp();
+  renderAjustesPlanilha();
   renderAj();
   renderGroups();
+  desenharVistoria();
   syncAllSegs();
   drawUni();
 }
@@ -96,16 +101,16 @@ export function setMode(m: ModeKey, silent = false) {
   if (!silent) renderAna();
 }
 
+/** Sol forte ligado ou desligado (tecla S). O redesenho vem de aoMudarAparencia. */
 export function setField(on: boolean) {
-  E.field = on;
-  const r = document.documentElement;
-  if (on) r.setAttribute('data-contrast', 'field'); else r.removeAttribute('data-contrast');
-  $('#btnField').setAttribute('aria-pressed', String(on));
-  try { localStorage.setItem('pavecad-field', on ? '1' : '0'); } catch { /* sem storage */ }
+  definirTema(on ? 'sol' : temaAtual() === 'sol' ? 'auto' : temaAtual());
+  toast(on ? 'Sol forte ligado' : 'Sol forte desligado');
+}
+export function aoMudarAparencia() {
+  E.field = solForte();
   if (E.mapReady) applyPaint();
   renderAll();
   setTimeout(() => { syncAllSegs(); drawUni(); }, 30);
-  toast(on ? 'Modo campo ligado: contraste máximo para uso ao sol' : 'Modo campo desligado');
 }
 
 /* ---------------------------------------------------------------- */
@@ -187,17 +192,12 @@ let segDetEscolhido = false;
 
 export function renderSeg() {
   const el = $('#t-seg'), s = E.sel;
-  if (!s) { el.innerHTML = '<div class="empty"><b>Toque na via para ver o segmento</b>Ou toque no unifilar.</div>'; $('#ikm').textContent = 'Toque na via para ver o segmento'; return; }
+  if (!s) { el.innerHTML = '<div class="empty"><b>Toque na via para ver o trecho</b>Ou toque no unifilar.</div>'; limparAlcance(); return; }
   const p = getP(s.pid);
   if (!p) { E.sel = null; return renderSeg(); }
-  $('#ikm').textContent = `km ${p.kmLab[s.row]} · ${projName(p)}`;
   const tinhaFoco = !!document.activeElement?.closest('#t-seg .xs');
   const r = p.rows[s.row], md = p.model[s.row], N = r.widths.length, isSh = s.lane === 0;
   const L = isSh ? null : r.lanes[s.lane - 1], tr = isSh ? md.sh : md.tr[s.lane - 1];
-  const chips: string[] = [];
-  if (tr.main !== '-') chips.push(`<span class="chip"><span class="sw" style="background:${tc(tr.main)}"></span>${esc(trLabel(tr.main))}${tr.pct < 100 ? ' · ' + tr.pct + '%' : ''}</span>`);
-  if (tr.comp) chips.push(`<span class="chip">+ ${esc(tr.comp)}</span>`);
-  if (!chips.length) chips.push('<span class="chip muted">Sem intervenção</span>');
   const param = (k: IndKey, label?: string) => {
     const M = IND[k], v = L ? M.value(L) : null, c = v == null ? -1 : M.cls(v);
     return `<div class="param"><div class="k">${label || M.label}</div><div class="v num">${fmt(v == null ? null : v * M.scale, M.dec)}<small>${M.unit}</small></div><div class="scale">${Q().map((q, i) => `<i style="${i === c ? 'background:' + q : ''}"></i>`).join('')}</div></div>`;
@@ -225,6 +225,8 @@ export function renderSeg() {
   if (L?.opdr) extra.push(['Ocorrência O/P/R/D', 'marcada']);
   if (L?.exafe) extra.push(['Ocorrência EX/AF/E', 'marcada']);
   if (drainTxt) extra.push(['Dreno', drainTxt]);
+  if (tr.comp) extra.unshift(['Complemento', tr.comp]);
+  if (tr.main !== '-' && tr.pct < 100) extra.unshift(['Área de atuação', `${tr.pct}%`]);
   if (tr.code) extra.unshift(['Código na planilha', tr.code]);
   const itens: [string, string][] = [
     ...treat.map(([k, v]) => [k, typeof v === 'number' ? fmt(v, v % 1 ? 2 : 0) : String(v)] as [string, string]),
@@ -237,14 +239,15 @@ export function renderSeg() {
   el.innerHTML = `
     <div class="shead"><div><h2 class="h1 num">km ${esc(p.kmLab[s.row])}</h2>
         <p class="lead num"><span>${esc(projName(p))}</span><span>hod. ${fmt(kmVis(r.hod), 3)} km${r.obs || r.platform ? ' · ' + [r.obs, r.platform].filter(Boolean).map(esc).join(' · ') : ''}</span></p></div>
-      <div class="sbtns"><button class="iconbtn" id="sPrev" aria-label="Segmento anterior" title="Anterior (←)">${IC.prev}</button><button class="iconbtn" id="sNext" aria-label="Próximo segmento" title="Próximo (→)">${IC.next}</button><button class="iconbtn" id="sCopy" aria-label="Copiar localização" title="Copiar localização">${IC.copy}</button><button class="iconbtn" id="sNote" aria-label="Nota neste segmento" title="Nota neste segmento">${IC.pin}</button></div></div>
-    <div class="chips" aria-label="Solução">${chips.join('')}</div>
+      <div class="sbtns"><button class="iconbtn" id="sPrev" aria-label="Segmento anterior" title="Anterior (←)">${IC.prev}</button><button class="iconbtn" id="sNext" aria-label="Próximo segmento" title="Próximo (→)">${IC.next}</button><button class="iconbtn" id="sCopy" aria-label="Copiar localização" title="Copiar localização">${IC.copy}</button></div></div>
+    ${htmlAcoes()}
     <div><div class="xs" role="group" aria-label="Seção a partir da coordenada: escolha a faixa" title="Seção a partir da coordenada. Setas para cima e para baixo trocam de faixa">${xs}</div><div class="xsticks num">${xt}</div></div>
     ${isSh || !L ? '' : plan
       ? `<div class="params">${param('iri')}${param('atr', 'Flecha')}${param('igg')}${param('fc2')}${param('fc3')}</div>`
       : `<div class="params">${param('iri')}${param('def', 'Defeitos')}${param('atr')}${param('d0')}${param('rc')}
       <div class="param"><div class="k">D120</div><div class="v num">${fmt(L.d120, 2)}<small>0,01 mm</small></div></div></div>`}
     ${detalhes}`;
+  ligarAcoes(el);
   $('#sPrev').onclick = () => stepSel(-1, 0);
   $('#sNext').onclick = () => stepSel(1, 0);
   $('#sCopy').onclick = () => {
@@ -304,13 +307,15 @@ export function renderAna() {
     select(pid, +i, +l, { tab: true });
   }));
   el.querySelectorAll<HTMLElement>('#anSeg button').forEach((b) => b.addEventListener('click', () => { E.anInd = b.dataset.i as IndKey; renderAna(); }));
+  // no celular o painel fecha, senão cobre o que foi filtrado
+  const verFoco = () => { if (ehCelular()) setPainel(false); getMap().resize(); fitFocus(); };
   const focusCell = (k: string, ci: number) => {
     setMode(E.anInd, true);
-    if (setFocus(`${trLabel(k)} · ${M.label} ${M.labels[ci]}`, (L, t) => { const v = M.value(L); return t.main === k && v != null && M.cls(v) === ci; })) fitFocus();
+    if (setFocus(`${trLabel(k)} · ${M.label} ${M.labels[ci]}`, (L, t) => { const v = M.value(L); return t.main === k && v != null && M.cls(v) === ci; })) verFoco();
   };
   el.querySelectorAll<HTMLElement>('.cell').forEach((b) => b.addEventListener('click', () => focusCell(b.dataset.k!, +b.dataset.c!)));
   el.querySelectorAll<HTMLElement>('.stack button').forEach((b) => b.addEventListener('click', () => focusCell(b.dataset.k!, +b.dataset.c!)));
-  el.querySelectorAll<HTMLElement>('[data-r]').forEach((b) => b.addEventListener('click', () => { const rl = REGRAS[+b.dataset.r!]; if (setFocus(rl.t, (L, t) => rl.f(L, t))) fitFocus(); }));
+  el.querySelectorAll<HTMLElement>('[data-r]').forEach((b) => b.addEventListener('click', () => { const rl = REGRAS[+b.dataset.r!]; if (setFocus(rl.t, (L, t) => rl.f(L, t))) verFoco(); }));
   syncSeg($('#anSeg'));
 }
 
@@ -341,14 +346,15 @@ export function setPrivacidade(on: boolean) {
   toast(on ? 'Modo privacidade ligado' : 'Modo privacidade desligado');
 }
 
-export function renderAj() {
-  const el = $('#t-aj');
+export function renderAjustesPlanilha() {
+  const el = $('#pjAjustes');
+  if (!E.P.length) { el.innerHTML = ''; return; }
   const alvos = alvosAjuste(), p = alvos[0];
   const lista = E.P.map(itemDe);
   const sel = E.P.length ? `
     <div><div class="sect">Planilhas a ajustar <span class="num" id="a-cont">${contadorSelecao(E.settingsSel, E.P.length)}</span></div>
       ${htmlSelecao({ itens: lista, marcadas: E.settingsSel }, 'a-lista')}
-      <p class="note" style="margin-top:6px">${alvos.length ? 'Os campos abaixo valem para todas as marcadas.' : 'Marque ao menos uma planilha para ajustar.'} O Alinhar fica mais abaixo, nesta mesma aba.</p></div>` : '';
+      <p class="note" style="margin-top:6px">${alvos.length ? 'Os campos abaixo valem para todas as marcadas.' : 'Marque ao menos uma planilha para ajustar.'}</p></div>` : '';
   const opts = p ? `
     <div><div class="sect">Geometria ${alvos.length > 1 ? `das ${alvos.length} planilhas` : 'da planilha'}</div>
       <div class="list">
@@ -360,39 +366,16 @@ export function renderAj() {
         <div class="field"><label for="a-dr">Lado dos drenos</label><select id="a-dr"><option value="out">Externo</option><option value="in">Interno</option></select></div>
       </div>
       <p class="note" style="margin-top:7px">Sentido e coordenada seguem a regra confirmada: coordenada na borda esquerda da Fx 1, no sentido do tráfego. A Marginal Sul usa as mesmas coordenadas da pista principal, por isso entra com 12 m de deslocamento transversal à direita.</p>
-      ${selo(p) ? `<p class="note" style="margin-top:7px">${selo(p)}. Veja o detalhe em Revisão, em Ocorrências.</p>` : ''}
+      ${selo(p) ? `<p class="note" style="margin-top:7px">${selo(p)}. Veja o detalhe em Vistoria, em Ocorrências.</p>` : ''}
       <p class="note num" style="margin-top:7px">Sistema de coordenadas: SIRGAS 2000 UTM ${p.crs.zone}S${p.crs.epsg ? ` (EPSG ${p.crs.epsg})` : ''}, ${p.crs.source === 'fixo' ? 'fixado' : 'pela mediana das longitudes'}.</p>
       ${p.log.length && E.privacidade ? '<p class="note" style="margin-top:8px">Log de importação oculto no modo privacidade: traz km e nomes.</p>' : p.log.length ? `<details style="margin-top:8px"><summary>Log de importação (${p.log.length})</summary><div class="formula">${p.log.map((l) => `${l.level === 'warn' ? '! ' : '· '}${esc(l.msg)}`).join('\n')}</div></details>` : ''}</div>` : '';
-  el.innerHTML = `
-    <div><div class="sect">Aparência</div><div class="list">
-      <div class="field"><div><div>Padrão além da cor</div><div class="note">Hachura nas classes críticas (RE, RP e as piores de IGG, FC e ATR). Liga sozinho no modo campo. O RP sempre tem hachura, até você desligar aqui</div></div><button class="sw2" id="s-pad" role="switch" aria-checked="${padraoAtivo()}" aria-label="Padrão além da cor"></button></div>
-      <div class="field"><div><div>Modo privacidade</div><div class="note">Oculta nomes de planilha, rodovia e km na tela e nas exportações. Os dados no aparelho não mudam</div></div><button class="sw2" id="s-priv" role="switch" aria-checked="${E.privacidade}" aria-label="Modo privacidade"></button></div>
-      <div class="field"><div><div>Duração da pressão no mapa</div><div class="note">Tempo segurando o dedo até abrir o menu de campo</div></div><div class="seg" id="s-press" role="group" aria-label="Duração da pressão">${PRESSAO_OPCOES.map((v) => `<button type="button" data-ms="${v}" aria-pressed="${pressaoMs() === v}">${v} ms</button>`).join('')}</div></div>
-      <div class="field"><div><div>Confirmar antes de gravar</div><div class="note">A roda de campo mostra Estender, Observação e Confirmar antes de gravar. Desligado, um toque grava e a roda mostra Estender, Observação e Desfazer</div></div><button class="sw2" id="s-conf" role="switch" aria-checked="${confirmarAntes()}" aria-label="Confirmar antes de gravar"></button></div>
-      <div class="field"><div><div>Suprimir trechos longos sem intervenção</div><div class="note">Tira do mapa os trechos sem intervenção maiores que o limite abaixo. A planilha e as exportações não mudam</div></div><button class="sw2" id="s-sup" role="switch" aria-checked="${E.suprimir.on}" aria-label="Suprimir trechos longos sem intervenção"></button></div>
-      <div class="field dep-sup"><div><div>Limite do trecho (km)</div><div class="note">Acima disso, o trecho sem intervenção sai do mapa</div></div><div class="seg" id="s-supkm" role="group" aria-label="Limite do trecho em km">${SUPRIMIR_KM.map((v) => `<button type="button" data-km="${v}" aria-pressed="${E.suprimir.minKm === v}">${String(v).replace(".", ",")} km</button>`).join('')}</div></div>
-      <div class="field dep-sup"><div><div>Unir faixas paralelas</div><div class="note">Só some o trecho em que todas as faixas e o acostamento estão sem intervenção ao mesmo tempo. Desligado, cada faixa é avaliada sozinha</div></div><button class="sw2" id="s-supun" role="switch" aria-checked="${E.suprimir.unir}" aria-label="Unir faixas paralelas"></button></div>
-      <div class="field"><div><div>Modo campo (sol)</div><div class="note">Contraste máximo, cores fortes, alvos de toque maiores</div></div><button class="sw2" id="s-field" role="switch" aria-checked="${E.field}" aria-label="Modo campo"></button></div></div></div>
-    <div><div class="sect">Camadas</div><div class="list">
-      ${([['drain', 'Drenos', 'Lado externo. Linha cheia tipo R, tracejada tipo P. Passe o mouse para ver detalhes'], ['poi', 'OAE e pedágio', 'Marcadores nos trechos observados'], ['km', 'Marcos e estacas', 'Estaca a cada 20 m com zoom máximo, 100 m e 500 m ao afastar'], ['notes', 'Anotações', '']] as const).map(([k, t, s]) => `<div class="field"><div><div>${t}</div>${s ? `<div class="note">${s}</div>` : ''}</div><button class="sw2" data-layer="${k}" role="switch" aria-checked="${E.layers[k]}" aria-label="${t}"></button></div>`).join('')}</div></div>
-    ${sel}
-    ${opts}
+  el.innerHTML = `${sel}
     <div id="alSecWrap"><div class="sect" id="alSect">Alinhar planilhas</div><div id="t-al"></div></div>
-    <div id="lgSecWrap"><div class="sect" id="lgSect">Largura das faixas</div><div id="t-lg" class="lgpainel"></div></div>
-    <div><div class="sect">Mapa</div><div class="list"><div class="field"><label for="a-base">Base</label><select id="a-base"><option value="none">Liso</option><option value="osm">Ruas</option><option value="esri">Satélite</option></select></div></div>
-      <p class="note" style="margin-top:7px">${temMapTiler() ? 'Base MapTiler ativa.' : 'Base reserva (CARTO Voyager e Esri). Para o MapTiler, defina VITE_MAPTILER_KEY no ambiente de build.'}</p></div>
-    <details><summary>Como o cálculo é feito</summary><div class="formula">θ = atan2(ΔE, ΔN)   entre i−w e i+w, em metros UTM
-nE = cos θ , nN = −sin θ   (invertido no sentido decrescente)
-e(n) = e0 + dir · Σ largura(1..n)
-P(n) = P + e(n) · (nE , nN)</div>
-      <p class="note" style="margin-top:8px">O sentido decrescente usa o mesmo cálculo com a normal invertida, porque as linhas da planilha seguem a quilometragem crescente.</p></details>`;
-  ligarSelecao(el, { itens: lista, marcadas: E.settingsSel, origem: p ? itemDe(p) : undefined, aoMudar: () => renderAj() });
+    ${opts}
+    <div id="lgSecWrap"><div class="sect" id="lgSect">Largura das faixas</div><div id="t-lg" class="lgpainel"></div></div>`;
+  ligarSelecao(el, { itens: lista, marcadas: E.settingsSel, origem: p ? itemDe(p) : undefined, aoMudar: () => renderAjustesPlanilha() });
   renderAlinhar();
   renderLarguras($('#t-lg'), p ? p.id : null);
-  const diag = document.createElement('div');
-  diag.id = 'diagBox';
-  el.appendChild(diag);
-  renderDiagnostico(diag);
   if (p) {
     // seletores: mostra o valor comum; se as marcadas diferem, "vários"
     const set = (id: string, vals: string[]) => {
@@ -419,10 +402,39 @@ P(n) = P + e(n) · (nE , nN)</div>
     ch('#a-sh', (q, v) => (q.opts.shoulder = v === '1'));
     ch('#a-dr', (q, v) => (q.opts.drainSide = v as 'out' | 'in'));
   }
-  const bs = $<HTMLSelectElement>('#a-base');
-  bs.value = E.base;
-  bs.onchange = () => { setBase(bs.value as typeof E.base); syncBaseSeg(); };
-  $('#s-field').onclick = () => setField(!E.field);
+}
+
+/** Aba Projetos: a lista de planilhas ou os ajustes delas (alinhar, geometria e larguras). */
+export function mostrarAjustesDePlanilha(v: boolean) {
+  if (!v) aoSairDeAlinhar();
+  $('#dashCorpo').hidden = v; $('#pjAjustes').hidden = !v;
+  document.querySelectorAll<HTMLElement>('#pjSeg [data-pj]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.pj === 'aj') === v)));
+  syncSeg($('#pjSeg'));
+}
+
+/** Aba Ajustes: preferências do app. O que é da planilha fica em Projetos. */
+export function renderAj() {
+  const el = $('#t-aj');
+  el.innerHTML = `
+    <div><div class="sect">Aparência</div><div class="opcoes" id="s-tema" role="group" aria-label="Tema">${Object.entries(TEMAS).map(([k, t]) => `<button type="button" data-tema="${k}" aria-pressed="${temaAtual() === k}">${t}</button>`).join('')}</div>
+      <div class="opcoes" id="s-pal" role="group" aria-label="Paleta de cores" style="margin-top:8px">${Object.entries(PALETAS).map(([k, v]) => `<button type="button" data-pal="${k}" aria-pressed="${paletaAtual() === k}"><i class="pal" style="background:${v.cor}"></i>${v.nome}</button>`).join('')}</div></div>
+    <div><div class="sect">Mapa e registro em campo</div><div class="list">
+      <div class="field"><div><div>Padrão além da cor</div><div class="note">Hachura nas classes críticas (RE, RP e as piores de IGG, FC e ATR). Liga sozinha no Sol forte. O RP sempre tem hachura, até você desligar aqui</div></div><button class="sw2" id="s-pad" role="switch" aria-checked="${padraoAtivo()}" aria-label="Padrão além da cor"></button></div>
+      <div class="field"><div><div>Modo privacidade</div><div class="note">Oculta nomes de planilha, rodovia e km na tela e nas exportações. Os dados no aparelho não mudam</div></div><button class="sw2" id="s-priv" role="switch" aria-checked="${E.privacidade}" aria-label="Modo privacidade"></button></div>
+      <div class="field"><div><div>Duração da pressão no mapa</div><div class="note">Tempo segurando o dedo até abrir o menu de campo</div></div><div class="seg" id="s-press" role="group" aria-label="Duração da pressão">${PRESSAO_OPCOES.map((v) => `<button type="button" data-ms="${v}" aria-pressed="${pressaoMs() === v}">${v} ms</button>`).join('')}</div></div>
+      <div class="field"><div><div>Confirmar antes de gravar</div><div class="note">A roda de campo mostra Estender, Observação e Confirmar antes de gravar. Desligado, um toque grava e a roda mostra Estender, Observação e Desfazer</div></div><button class="sw2" id="s-conf" role="switch" aria-checked="${confirmarAntes()}" aria-label="Confirmar antes de gravar"></button></div>
+      <div class="field"><div><div>Suprimir trechos longos sem intervenção</div><div class="note">Tira do mapa os trechos sem intervenção maiores que o limite abaixo. A planilha e as exportações não mudam</div></div><button class="sw2" id="s-sup" role="switch" aria-checked="${E.suprimir.on}" aria-label="Suprimir trechos longos sem intervenção"></button></div>
+      <div class="field dep-sup"><div><div>Limite do trecho (km)</div><div class="note">Acima disso, o trecho sem intervenção sai do mapa</div></div><div class="seg" id="s-supkm" role="group" aria-label="Limite do trecho em km">${SUPRIMIR_KM.map((v) => `<button type="button" data-km="${v}" aria-pressed="${E.suprimir.minKm === v}">${String(v).replace(".", ",")} km</button>`).join('')}</div></div>
+      <div class="field dep-sup"><div><div>Unir faixas paralelas</div><div class="note">Só some o trecho em que todas as faixas e o acostamento estão sem intervenção ao mesmo tempo. Desligado, cada faixa é avaliada sozinha</div></div><button class="sw2" id="s-supun" role="switch" aria-checked="${E.suprimir.unir}" aria-label="Unir faixas paralelas"></button></div></div></div>
+    <div><div class="sect">Catálogo, dados e campo</div><div class="list" id="ajCfg">${([['sol', 'Soluções e cores'], ['lim', 'Limiares dos indicadores'], ['dados', 'Dados deste aparelho'], ['campo', 'Campo e offline']] as const).map(([k, t]) => `<button class="row" type="button" data-cfg="${k}"><span class="grow">${t}</span>${IC.next}</button>`).join('')}<button class="row" type="button" id="btnAjuda"><span class="grow">Atalhos de teclado</span>${IC.next}</button></div></div>
+    <p class="note">${temMapTiler() ? 'Fundo do mapa: MapTiler.' : 'Fundo do mapa: CARTO e Esri.'}</p>`;
+  const diag = document.createElement('div');
+  diag.id = 'diagBox';
+  el.appendChild(diag);
+  renderDiagnostico(diag);
+  el.querySelectorAll<HTMLElement>('[data-tema]').forEach((b) => (b.onclick = () => definirTema(b.dataset.tema as Tema)));
+  el.querySelectorAll<HTMLElement>('[data-pal]').forEach((b) => (b.onclick = () => definirPaleta(b.dataset.pal as Paleta)));
+  el.querySelectorAll<HTMLElement>('[data-cfg]').forEach((b) => (b.onclick = () => abrirConfig(b.dataset.cfg as Parameters<typeof abrirConfig>[0])));
   el.querySelectorAll<HTMLElement>('#s-press button').forEach((b) => (b.onclick = () => {
     try { localStorage.setItem(CHAVE_PRESSAO, b.dataset.ms!); } catch { /* sem storage */ }
     el.querySelectorAll<HTMLElement>('#s-press button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -460,12 +472,6 @@ P(n) = P + e(n) · (nE , nN)</div>
     applyPaint();
     renderLegend();
   };
-  el.querySelectorAll<HTMLElement>('[data-layer]').forEach((b) => (b.onclick = () => {
-    const k = b.dataset.layer as keyof typeof E.layers;
-    E.layers[k] = !E.layers[k];
-    b.setAttribute('aria-checked', String(E.layers[k]));
-    applyLayers();
-  }));
 }
 
 /** Mantém o seletor da barra superior igual ao de Ajustes. */

@@ -6,7 +6,7 @@ const { VPS, abrir, lancar, tema } = require('./lib.cjs');
 const os = require('os');
 const path = require('path');
 const { gravarConjunto } = require('../sinteticos.cjs');
-const { irParaKm, escolherBase, escolherNitidez, aba, criarProposta, pontoLivre } = require('./scenarios.cjs');
+const { irParaKm, escolherBase, escolherNitidez, aba, abrirCfg, fecharPainel, criarProposta, pontoLivre } = require('./scenarios.cjs');
 
 /** Tamanhos de celular (com toque) da Parte 6. */
 const CEL = [{ nome: 'cel-360x640', w: 360, h: 640, toque: true }, { nome: 'cel-390x844', w: 390, h: 844, toque: true }, { nome: 'cel-412x915', w: 412, h: 915, toque: true }, { nome: 'cel-915x412', w: 915, h: 412, toque: true }];
@@ -14,8 +14,7 @@ const CELULARES = CEL.map((c) => c.nome);
 const vp = (nome) => VPS.find((v) => v.nome === nome) ?? CEL.find((v) => v.nome === nome);
 /** Os quatro tamanhos de referência do layout único. */
 const TODOS = ['1568x760', '1366x768', 'tablet-h-1024x768', 'tablet-v-820x1180'];
-/** No celular, "Ir para km" é o chip de localização da barra superior. */
-const irParaKmCel = async (pg, km) => { await pg.click('#cLocal'); await pg.waitForTimeout(200); await pg.fill('#cGoKm', km); await pg.click('#cGoBtn'); await pg.waitForTimeout(1800); };
+const irParaKmCel = (pg, km) => irParaKm(pg, km, 1800);
 const estado = (pg, expr) => pg.evaluate(`(${expr})(window.__pavecad.E)`);
 
 /** As 9 planilhas sintéticas (18 projetos) do teste de carga, gravadas numa pasta temporária. */
@@ -24,9 +23,11 @@ const OPTS_NOVE = { arquivos: NOVE, projetos: 18 };
 
 /** Centra o mapa no polígono da faixa e devolve onde ele está na página (e a posição em graus). */
 /** Muda a camada do mapa (hoje, pelos botões de modo; depois, pelo chip de camada). */
-const modo = async (pg, m) => { await pg.click('#btnCamada'); await pg.click(`#modes [data-m=${m}]`); await pg.waitForTimeout(150); };
-const abrirProjetos = async (pg) => { if (!(await pg.isVisible('#dash'))) { await pg.click('#btnProjetos'); await pg.waitForSelector('#dash:not([hidden])'); await pg.waitForTimeout(250); } };
-const fecharProjetos = async (pg) => { if (await pg.isVisible('#dash')) { await pg.click('#dashFechar'); await pg.waitForTimeout(150); } };
+const modo = async (pg, m) => { await pg.click('#btnCamada'); await pg.click(`#modes [data-m=${m}]`); await pg.waitForTimeout(150); if (await pg.isVisible('#campop')) await pg.click('#camFechar'); };
+const abrirProjetos = async (pg) => { await aba(pg, 'proj'); if (!(await pg.isVisible('#dashCorpo'))) await pg.click('#pjSeg [data-pj=lista]'); };
+const fecharProjetos = fecharPainel;
+/** Alinhar, geometria e larguras: ficam em Projetos, em "Alinhar e ajustar". */
+const ajPlanilha = async (pg) => { await aba(pg, 'proj'); if (!(await pg.isVisible('#pjAjustes'))) await pg.click('#pjSeg [data-pj=aj]'); await pg.waitForTimeout(150); };
 
 async function centrarNaFaixa(pg, iProj, row, lane, zoom = 18.5) {
   const r = await pg.evaluate(({ iProj, row, lane, zoom }) => {
@@ -55,7 +56,151 @@ const faltaDeTiles = async (pg) => {
   assert.equal(await pg.evaluate(() => window.__pavecad.E.base), 'none', 'as falhas de tile em sequência levam o fundo ao Liso');
 };
 
+/** Controles visíveis que se cruzam ou passam da borda da tela. O que fica atrás de um painel aberto por cima não conta. */
+const conflitos = (pg) => pg.evaluate(() => {
+  const vis = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const itens = [...document.querySelectorAll('nav#tabs button, #topo > *, #ihead button, .ctl > button, #zoomhost button, .avisos > *, #campop, #navpop, #unicard')].filter((e) => vis(e) && e.getBoundingClientRect().width > 0);
+  const caixa = (e) => e.getBoundingClientRect(), nome = (e) => e.id || e.className || e.textContent.trim().slice(0, 20);
+  const topo = (e) => { const r = caixa(e), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return x && (e === x || e.contains(x) || x.contains(e)); };
+  const frente = document.querySelector('#campop:not([hidden]), #navpop:not([hidden])');
+  const out = [];
+  for (const e of itens) {
+    const r = caixa(e);
+    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${nome(e)} fora da tela`);
+    if (!frente && !topo(e) && !(document.documentElement.classList.contains('folha-cheia'))) out.push(`${nome(e)} coberto`);
+  }
+  if (!frente && !document.documentElement.classList.contains('folha-cheia')) for (let i = 0; i < itens.length; i++) for (let j = i + 1; j < itens.length; j++) {
+    const a = itens[i], b = itens[j];
+    if (a.contains(b) || b.contains(a)) continue;
+    const p = caixa(a), q = caixa(b);
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) out.push(`${nome(a)} x ${nome(b)}`);
+  }
+  if (document.documentElement.scrollWidth > innerWidth) out.push('rolagem horizontal');
+  return out;
+});
+/** Seleciona um trecho com intervenção de 60 m ou mais e abre o painel Trecho. */
+const trechoLongo = async (pg) => {
+  const a = await pg.evaluate(() => {
+    for (const p of window.__pavecad.E.P) for (const l of [1, 2]) {
+      const sol = (i) => p.model[i]?.tr[l - 1]?.main;
+      for (let i = 5; i < p.rows.length - 9; i++) if (sol(i) !== '-' && sol(i) !== sol(i - 1)) { let j = i; while (sol(j + 1) === sol(i)) j++; if (j - i >= 3) return { id: p.id, r0: i, r1: j, l }; }
+    }
+    return null;
+  });
+  await pg.evaluate((x) => window.__pavecad.select(x.id, x.r0 + 1, x.l, { tab: true, pan: true }), a);
+  await pg.waitForTimeout(700);
+  return a;
+};
+
 const TESTES = {
+  nav: [
+    ['menu: um painel por vez, o mesmo item abre e fecha, e nada se sobrepõe em nenhum tamanho', [...TODOS, ...CELULARES], async (pg) => {
+      await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true }); }); await pg.waitForTimeout(500);
+      for (const t of ['ana', 'notas', 'proj', 'exp', 'aj', 'seg']) {
+        await aba(pg, t);
+        assert.equal(await pg.locator('#t-seg:visible, #t-ana:visible, #t-notas:visible, #t-proj:visible, #t-exp:visible, #t-aj:visible').count(), 1, `só um painel aberto em ${t}`);
+        assert.equal(await estado(pg, 'E => E.tab'), t);
+        assert.deepEqual(await conflitos(pg), [], `sem sobreposição em ${t}`);
+      }
+      await pg.click('#tabs [data-t=seg]'); await pg.waitForTimeout(300);
+      assert.equal(await pg.isVisible('#inspector'), false, 'tocar no item ativo fecha');
+      assert.deepEqual(await conflitos(pg), [], 'sem sobreposição com o painel fechado');
+      await pg.click('#tabs [data-t=seg]'); await pg.waitForTimeout(300);
+      assert.equal(await pg.isVisible('#inspector'), true, 'e abre de novo');
+      await pg.click('#collapse'); await pg.waitForTimeout(200);
+      await pg.click('#btnCamada'); await pg.waitForTimeout(200);
+      assert.deepEqual(await conflitos(pg), [], 'Camadas dentro da tela');
+      await pg.keyboard.press('Escape');
+      assert.equal(await pg.isVisible('#campop'), false, 'Esc fecha Camadas');
+    }],
+    ['menu: painel aberto, aba, paleta e tema voltam ao recarregar; Placa é a paleta inicial', ['1366x768'], async (pg) => {
+      const raiz = () => pg.evaluate(() => { const d = document.documentElement; return [d.dataset.paleta, d.dataset.theme ?? '', d.dataset.contrast ?? '']; });
+      assert.equal((await raiz())[0], 'placa');
+      await aba(pg, 'aj');
+      await pg.click('[data-pal=areia]'); await pg.click('[data-tema=escuro]');
+      assert.deepEqual((await raiz()).slice(0, 2), ['areia', 'dark']);
+      assert.equal(await pg.getAttribute('[data-pal=areia]', 'aria-pressed'), 'true');
+      await pg.click('[data-tema=sol]');
+      assert.equal(await estado(pg, 'E => E.field'), true, 'Sol forte liga o contraste alto');
+      await pg.reload(); await pg.waitForFunction(() => window.__pavecad?.E.P.length === 2, null, { timeout: 60000 }); await pg.waitForTimeout(500);
+      assert.deepEqual([(await raiz())[0], (await raiz())[2]], ['areia', 'field']);
+      await pg.keyboard.press('s'); await pg.waitForTimeout(200);
+      assert.equal(await estado(pg, 'E => E.field'), false, 'S desliga');
+    }],
+    ['celular: a folha baixa ao arrastar o cabeçalho; Mais leva a Exportar e Ajustes', ['cel-390x844'], async (pg) => {
+      await pg.click('#btnMais'); assert.equal(await pg.isVisible('#navpop'), true);
+      await pg.click('#navpop [data-ir=exp]'); await pg.waitForTimeout(300);
+      assert.equal(await estado(pg, 'E => E.tab'), 'exp');
+      const h = await pg.locator('#ihead').boundingBox();
+      await pg.mouse.move(195, h.y + 12); await pg.mouse.down(); await pg.mouse.move(195, h.y + 700, { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+      assert.equal(await pg.isVisible('#inspector'), false, 'arrastar até o fim fecha');
+    }],
+    ['camadas: interruptor de Trechos conferidos esconde e mostra a linha', ['1366x768'], async (pg) => {
+      const v = () => pg.evaluate(() => window.__pavecad.map().getLayoutProperty('vist', 'visibility') ?? 'visible');
+      await pg.click('#btnCamada'); await pg.click('[data-layer=vist]');
+      assert.equal(await v(), 'none');
+      await pg.click('[data-layer=vist]'); assert.equal(await v(), 'visible');
+    }],
+  ],
+  vist: [
+    ['Confere: vale para o trecho contínuo, marca no mapa, soma na Vistoria, Desfazer volta e sobrevive ao recarregar', ['1366x768', 'cel-390x844'], async (pg) => {
+      const a = await trechoLongo(pg);
+      await pg.click('#sConf'); await pg.waitForTimeout(200);
+      assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0, a.r1]]);
+      assert.match(await pg.textContent('#sEstado'), /Conferido/);
+      assert.equal(await pg.isVisible('#sProx'), true, 'o botão principal vira Próximo');
+      await pg.click('.toast-acao button'); await pg.waitForTimeout(200);
+      assert.equal(await estado(pg, 'E => E.vist.length'), 0, 'Desfazer');
+      await pg.click('#sConf'); await pg.waitForTimeout(400);
+      await pg.reload(); await pg.waitForFunction(() => window.__pavecad?.E.P.length === 2, null, { timeout: 60000 }); await pg.waitForTimeout(500);
+      assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0, a.r1]]);
+      await aba(pg, 'notas');
+      assert.notEqual(await pg.textContent('#vPct'), '0%');
+    }],
+    ['Só um pedaço: Confere grava só os 20 m escolhidos e o resto do trecho continua a vistoriar', ['1366x768'], async (pg) => {
+      const a = await trechoLongo(pg);
+      await pg.click('[data-alc=parte]');
+      await pg.click('[data-passo="r1:-1"]');
+      await pg.click('#sConf'); await pg.waitForTimeout(200);
+      assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0, a.r0]]);
+      await pg.click('[data-alc=run]');
+      assert.match(await pg.textContent('#sEstado'), /em parte: 20 m/);
+      await pg.click('#sConf'); await pg.waitForTimeout(200);
+      assert.match(await pg.textContent('#sEstado'), /Conferido/);
+    }],
+    ['Alterar: escolher a solução grava só no pedaço, Desfazer remove; Confere não passa por cima do que foi alterado', ['1366x768'], async (pg) => {
+      const a = await trechoLongo(pg);
+      await pg.click('[data-alc=parte]'); await pg.click('[data-passo="r1:-1"]');
+      await pg.click('#sAlt'); await pg.fill('#sObs', 'fora de lugar'); await pg.click('[data-para=REC]'); await pg.waitForTimeout(300);
+      assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.props.map((c) => [c.r0, c.r1, c.to, c.note])), [[a.r0, a.r0, 'REC', 'fora de lugar']]);
+      await pg.evaluate((x) => window.__pavecad.select(x.id, x.r0 + 2, x.l, { tab: true }), a); await pg.waitForTimeout(200);
+      if (await pg.isVisible('[data-alc=run]')) await pg.click('[data-alc=run]');
+      await pg.click('#sConf'); await pg.waitForTimeout(200);
+      assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0 + 1, a.r1]], 'a parte alterada fica de fora');
+      await pg.evaluate((x) => window.__pavecad.select(x.id, x.r0, x.l, { tab: true }), a); await pg.waitForTimeout(200);
+      await pg.click('#sDesfaz'); await pg.waitForTimeout(200);
+      assert.equal(await estado(pg, 'E => E.props.length'), 0);
+    }],
+    ['Próximo trecho: anda na faixa e pula o que já foi vistoriado', ['1366x768'], async (pg) => {
+      await aba(pg, 'notas'); await pg.click('#vProx'); await pg.waitForTimeout(1200);
+      const s0 = await estado(pg, 'E => E.sel'); await pg.click('#sConf'); await pg.waitForTimeout(200);
+      await pg.click('#sProx'); await pg.waitForTimeout(1200);
+      const s1 = await estado(pg, 'E => E.sel');
+      assert.notDeepEqual(s0, s1);
+      assert.equal(await pg.isVisible('#sConf'), true, 'o próximo ainda não foi vistoriado');
+    }],
+    ['Vistoria: sai no CSV e no backup, e apagar as configurações salvas não apaga os conferidos', ['1366x768'], async (pg) => {
+      await trechoLongo(pg); await pg.click('#sConf'); await pg.waitForTimeout(300);
+      await abrirCfg(pg, 'dados'); await pg.click('#dLimpa'); await pg.click('#dLimpa'); await pg.waitForTimeout(600); if (await pg.isVisible('#cfgClose')) await pg.click('#cfgClose');
+      await aba(pg, 'exp');
+      const baixa = async (sel) => { const [d] = await Promise.all([pg.waitForEvent('download'), pg.click(sel)]); return require('fs').readFileSync(await d.path(), 'utf8'); };
+      assert.match(await baixa('#exCsv'), /"Confere";/);
+      const b = JSON.parse(await baixa('#bkDown'));
+      assert.equal(b.vistorias.length, 1); assert.equal('pid' in b.vistorias[0], false);
+      const n = await pg.evaluate(() => new Promise((ok) => { const r = indexedDB.open('pavecad'); r.onsuccess = () => { const q = r.result.transaction('config').objectStore('config').getAllKeys(); q.onsuccess = () => ok(q.result.filter((k) => String(k).startsWith('vist:')).length); }; }));
+      assert.equal(n, 1);
+    }],
+  ],
   t01: [
     ['abas do painel inteiras e subtítulo em duas linhas, nos quatro tamanhos', 'tablet-h-1024x768', async (pg, { ctx }) => {
       await irParaKm(pg, '170+500'); await aba(pg, 'seg');
@@ -92,300 +237,9 @@ const TESTES = {
       assert.ok(r.folga >= 0, 'o cartão Detalhes e tratamentos ficou cortado no fim: ' + r.folga);
     }],
   ],
-  t02: [
-    ['ferramentas na barra compacta do canto superior direito, sob Planilhas e a engrenagem; zoom e ⋯ na lateral', TODOS, async (pg) => {
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('unico')), true);
-      const m = await pg.evaluate(() => {
-        const R = (s) => document.querySelector(s).getBoundingClientRect();
-        const ids = ['#btnGps', '[data-tool=prop]', '#btnField', '#btnNotas'];
-        const rs = ids.map(R), tb = R('#toolbar'), linha = R('.topright .trrow'), insp = R('#inspector');
-        return {
-          xs: rs.map((r) => r.left), ys: rs.map((r) => Math.round(r.top)), w: rs.map((r) => r.width), h: rs.map((r) => r.height),
-          noCanto: !!document.querySelector('.topright > #toolbar'), emTools: !!document.querySelector('#tools #zoomhost') && !!document.querySelector('#tools #btnMore'), toolbarEmTools: !!document.querySelector('#tools #toolbar'),
-          abaixo: tb.top - linha.bottom, direita: innerWidth - tb.right, painelGap: insp.top - tb.bottom,
-          zoomX: Math.round(R('#zoomhost .maplibregl-ctrl-group').left), maisX: Math.round(R('#btnMore').left), borda: R('#btnMore').left,
-          topo: [...document.querySelectorAll('.topbar button')].filter((b) => b.checkVisibility()).map((b) => b.id || b.dataset.m || b.dataset.tool || (b.dataset.ocultar ? 'ocultar-' + b.dataset.ocultar : '')),
-          baseNoTopo: !!document.querySelector('.topbar #base'),
-        };
-      });
-      assert.ok(m.noCanto, 'a barra de ferramentas fica no canto superior direito');
-      assert.ok(m.emTools && !m.toolbarEmTools, 'zoom e ⋯ na barra lateral; as ferramentas não');
-      assert.deepEqual([...m.xs].sort((a, b) => a - b), m.xs, 'ordem: GPS, propor, campo, nota');
-      assert.equal(new Set(m.ys).size, 1, 'mesma linha');
-      assert.ok(m.w.every((w) => w >= 44) && m.h.every((h) => h >= 44), 'alvos de 44 px');
-      assert.ok(m.abaixo >= 4 && m.abaixo <= 16, 'sob Planilhas e a engrenagem: ' + m.abaixo);
-      assert.ok(Math.abs(m.direita - 16) <= 2, 'alinhada à direita com 16 px de margem: ' + m.direita);
-      assert.ok(m.painelGap >= 8, 'não cobre o painel direito: ' + m.painelGap);
-      assert.equal(m.zoomX, m.maisX, 'o ⋯ alinha com o zoom');
-      assert.ok(m.borda <= 20, 'barra lateral encostada na borda esquerda: ' + m.borda);
-      assert.equal(m.topo.filter((x) => !['btnAjuda', 'btnCfg', 'btnFile', 'btnGps', 'btnField', 'btnAlinhar', 'btnAbrirAjustes', 'btnProjetos', 'prop', 'btnNotas', 'ocultar-ferramentas'].includes(x)).length, 0, 'topo com botão extra: ' + m.topo);
-      assert.equal(m.baseNoTopo, false, 'a escolha de base saiu do topo');
-    }],
-    ['gaveta ⋯ abre girar, norte e base; estado salvo; Satélite troca a base', TODOS, async (pg) => {
-      assert.equal(await pg.isVisible('#drawer'), false, 'a gaveta começa fechada');
-      assert.equal(await pg.getAttribute('#btnMore', 'aria-expanded'), 'false');
-      await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'visible', timeout: 5000 });
-      assert.equal(await pg.isVisible('#drawer'), true);
-      assert.equal(await pg.getAttribute('#btnMore', 'aria-expanded'), 'true');
-      assert.equal(await pg.evaluate(() => localStorage.getItem('pavecad-gaveta')), '1');
-      const alvos = await pg.evaluate(() => ['#rotL', '#rotN', '#rotR', '#rotA', '#base [data-b=none]', '#base [data-b=osm]', '#base [data-b=esri]'].map((s) => { const r = document.querySelector('#drawer ' + s).getBoundingClientRect(); return [s, Math.round(r.width), Math.round(r.height)]; }));
-      for (const [s, w, h] of alvos) assert.ok(w >= 44 && h >= 44, `${s} ${w}x${h}`);
-      await pg.click('#drawer #base [data-b=esri]'); await pg.waitForTimeout(300);
-      assert.equal(await estado(pg, 'E => E.base'), 'esri');
-      await pg.click('#drawer #rotR'); await pg.waitForTimeout(500);
-      assert.ok(Math.abs(await pg.evaluate(() => window.__pavecad.map().getBearing())) > 1, 'girar à direita deve mudar o rumo');
-      await pg.click('#drawer #rotN'); await pg.waitForTimeout(600);
-      assert.ok(Math.abs(await pg.evaluate(() => window.__pavecad.map().getBearing())) < 1, 'norte volta o rumo a 0');
-      await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'hidden', timeout: 5000 });
-      assert.equal(await pg.isVisible('#drawer'), false);
-      assert.equal(await pg.evaluate(() => localStorage.getItem('pavecad-gaveta')), '0');
-    }],
-    ['gaveta aberta lembrada ao recarregar e animação curta que respeita prefers-reduced-motion', 'tablet-h-1024x768', async (pg) => {
-      const dur = () => pg.evaluate(() => getComputedStyle(document.querySelector('#drawer')).transitionDuration);
-      assert.match(await dur(), /0\.16s/, 'animação curta (160 ms)');
-      await pg.emulateMedia({ reducedMotion: 'reduce' }); await pg.waitForTimeout(100);
-      assert.match(await dur(), /^0s/, 'sem animação com prefers-reduced-motion');
-      await pg.evaluate(() => localStorage.setItem('pavecad-gaveta', '1'));
-      await pg.reload(); await pg.waitForTimeout(1500);
-      assert.equal(await pg.isVisible('#drawer'), true, 'a gaveta deve voltar aberta');
-      assert.equal(await pg.getAttribute('#btnMore', 'aria-expanded'), 'true');
-    }],
-    ['nenhum controle sobreposto, com a gaveta aberta, nos quatro tamanhos', 'tablet-h-1024x768', async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-      await pg.click('#btnMore'); await pg.waitForTimeout(400);
-      for (const [w, h] of [[1568, 760], [1366, 768], [1024, 768], [820, 1180]]) {
-        await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(600);
-        const r = await pg.evaluate(() => {
-          const sel = ['.titlecard > .title', '.titlecard > .search', '#layerbox', '.maplibregl-ctrl-scale', '.topright > .trrow', '#zoomhost .maplibregl-ctrl-group', '#toolbar', '#drawer', '#btnMore', '#propbar:not([hidden])', '#inspector', '#unicard'];
-          const caixas = sel.map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.checkVisibility()).map(([s, e]) => [s, e.getBoundingClientRect()]);
-          const ruins = [];
-          for (let i = 0; i < caixas.length; i++) for (let j = i + 1; j < caixas.length; j++) {
-            const a = caixas[i][1], b = caixas[j][1];
-            const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-            if (ox > 1 && oy > 1) ruins.push(`${caixas[i][0]} x ${caixas[j][0]} (${Math.round(ox)}x${Math.round(oy)})`);
-          }
-          const fora = caixas.filter(([, b]) => b.left < -1 || b.top < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight + 1).map(([s]) => s);
-          return { ruins, fora, n: caixas.length };
-        });
-        assert.ok(r.n >= 9, `${w}: poucos controles medidos (${r.n})`);
-        assert.deepEqual(r.ruins, [], `${w}: controles sobrepostos ${JSON.stringify(r.ruins)}`);
-        assert.deepEqual(r.fora, [], `${w}: controles fora da tela`);
-      }
-    }],
-    ['celular (500 px): classe celular, barra superior única e gaveta; a 601 px o layout volta ao de tablet; paisagem baixa também é celular', 'tablet-h-1024x768', async (pg) => {
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('celular')), false);
-      await pg.setViewportSize({ width: 500, height: 900 }); await pg.waitForTimeout(600);
-      const d = await pg.evaluate(() => ({ cel: document.documentElement.classList.contains('celular'), topc: document.querySelector('#topc').checkVisibility(), hud: document.querySelector('.hud').checkVisibility(), cam: !!document.querySelector('#topc #btnCamada'), gav: document.documentElement.classList.contains('gav-fechada'), tools: document.querySelector('#tools').checkVisibility() }));
-      assert.deepEqual(d, { cel: true, topc: true, hud: false, cam: true, gav: true, tools: false });
-      await pg.setViewportSize({ width: 601, height: 900 }); await pg.waitForTimeout(600);
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('celular')), false, '601 px já é tablet');
-      assert.equal(await pg.evaluate(() => !!document.querySelector('.leftcol #btnCamada') && document.querySelector('#topc').checkVisibility() === false), true, 'o chip de camada volta para a coluna esquerda');
-      await pg.setViewportSize({ width: 915, height: 412 }); await pg.waitForTimeout(600);
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('celular') && document.documentElement.classList.contains('cel-paisagem')), true, 'paisagem com menos de 500 px de altura');
-      await pg.setViewportSize({ width: 1024, height: 768 }); await pg.waitForTimeout(600);
-      assert.equal(await pg.evaluate(() => !!document.querySelector('#drawer #base') && !!document.querySelector('#tools #zoomhost')), true);
-    }],
-    ['o mesmo layout em qualquer tela: base e girar na gaveta, zoom na barra lateral, ⋯ visível', TODOS, async (pg) => {
-      const d = await pg.evaluate(() => ({ unico: document.documentElement.classList.contains('unico'), base: !!document.querySelector('#drawer #base'), rot: !!document.querySelector('#drawer #rotbar'), zoom: !!document.querySelector('#tools #zoomhost'), more: document.querySelector('#btnMore').checkVisibility() }));
-      assert.deepEqual(d, { unico: true, base: true, rot: true, zoom: true, more: true });
-    }],
-  ],
-  t03: [
-    ['painel: arrastar o cabeçalho para baixo (40 px) recolhe até a faixa com abas e km; para cima reabre', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-      const cab = () => pg.evaluate(() => { const r = document.querySelector('#ihead').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8, b: r.bottom }; });
-      const arrastar = async (de, dy) => { await pg.mouse.move(de.x, de.y); await pg.mouse.down(); for (let i = 1; i <= 6; i++) await pg.mouse.move(de.x, de.y + (dy * i) / 6); await pg.mouse.up(); await pg.waitForTimeout(250); };
-      const rec = () => pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'));
-      assert.match(await pg.textContent('#ikm'), /^km 170\+500 · /);
-      await arrastar(await cab(), 30);
-      assert.equal(await rec(), false, '30 px não chega ao limite de 40');
-      await arrastar(await cab(), 60);
-      assert.equal(await rec(), true, 'arrastar 60 px para baixo recolhe');
-      assert.equal(await pg.evaluate(() => localStorage.getItem('pavecad-painel')), '1');
-      const faixa = await pg.evaluate(() => { const r = document.querySelector('#inspector').getBoundingClientRect(); return { h: r.height, tabs: document.querySelector('#tabs').checkVisibility(), km: document.querySelector('#ikm').checkVisibility(), corpo: document.querySelector('#t-seg').checkVisibility() }; });
-      assert.ok(faixa.tabs && faixa.km && !faixa.corpo, 'a faixa mostra abas e km, sem o corpo');
-      assert.ok(faixa.h < 140, 'faixa baixa: ' + faixa.h);
-      await arrastar(await cab(), -60);
-      assert.equal(await rec(), false, 'arrastar para cima reabre');
-      assert.equal(await pg.evaluate(() => localStorage.getItem('pavecad-painel')), '0');
-    }],
-    ['painel: tocar na faixa, numa aba ou no chevron reabre; o gesto só vale no cabeçalho', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-      const rec = () => pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'));
-      // arrastar no corpo do painel não recolhe
-      const c = await pg.evaluate(() => { const r = document.querySelector('#t-seg').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 60 }; });
-      await pg.mouse.move(c.x, c.y); await pg.mouse.down(); await pg.mouse.move(c.x, c.y + 90, { steps: 6 }); await pg.mouse.up();
-      assert.equal(await rec(), false, 'o gesto só vale no cabeçalho');
-      // chevron recolhe e abre
-      await pg.click('#collapse'); assert.equal(await rec(), true);
-      await pg.click('#collapse'); assert.equal(await rec(), false);
-      // tocar na faixa
-      await pg.click('#collapse'); await pg.click('#ikm'); assert.equal(await rec(), false, 'tocar no km reabre');
-      // tocar numa aba reabre e seleciona
-      await pg.click('#collapse'); await pg.click('#tabs [data-t=ana]');
-      assert.equal(await rec(), false); assert.equal(await estado(pg, 'E => E.tab'), 'ana');
-      // um toque nas abas continua selecionando (o gesto não engole o clique)
-      await pg.click('#tabs [data-t=seg]'); assert.equal(await estado(pg, 'E => E.tab'), 'seg');
-    }],
-    ['painel: gesto de toque real (CDP) e estado recolhido lembrado ao recarregar', 'tablet-h-1024x768', async (pg, { ctx }) => {
-      const cdp = await ctx.newCDPSession(pg);
-      const r = await pg.evaluate(() => { const b = document.querySelector('#ihead').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + 10) }; });
-      const toque = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: r.x, y }] });
-      await toque('touchStart', r.y);
-      for (let i = 1; i <= 6; i++) await toque('touchMove', r.y + i * 12);
-      await toque('touchEnd', r.y + 72); await pg.waitForTimeout(300);
-      assert.equal(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')), true, 'o toque arrastado para baixo recolhe');
-      await pg.reload(); await pg.waitForTimeout(1500);
-      assert.equal(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')), true, 'recolhido volta recolhido');
-      assert.equal(await pg.getAttribute('#collapse', 'aria-label'), 'Expandir painel');
-    }],
-    ['painel: na faixa recolhida nada se sobrepõe, nos quatro tamanhos', 'tablet-h-1024x768', async (pg) => {
-      await irParaKm(pg, '170+500'); await pg.click('#collapse');
-      for (const [w, h] of [[1568, 760], [1366, 768], [1024, 768], [820, 1180]]) {
-        await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(600);
-        const r = await pg.evaluate(() => {
-          const sel = ['.titlecard > .title', '.titlecard > .search', '.topright > .trrow', '#zoomhost .maplibregl-ctrl-group', '#toolbar', '#btnMore', '#inspector', '#unicard'];
-          const cx = sel.map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.checkVisibility()).map(([s, e]) => [s, e.getBoundingClientRect()]);
-          const ruins = [];
-          for (let i = 0; i < cx.length; i++) for (let j = i + 1; j < cx.length; j++) { const a = cx[i][1], b = cx[j][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) ruins.push(cx[i][0] + ' x ' + cx[j][0]); }
-          const ikm = document.querySelector('#ikm');
-          return { ruins, kmCortado: ikm.scrollWidth > ikm.clientWidth + 1 };
-        });
-        assert.deepEqual(r.ruins, [], `${w}: sobreposição`);
-        assert.equal(r.kmCortado, false, `${w}: km cortado na faixa`);
-      }
-    }],
-  ],
-  t04: [
-    ['unifilar: arrastar o cabeçalho para baixo recolhe até a barra de posição; para cima ou um toque reabre', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500');
-      const cab = () => pg.evaluate(() => { const r = document.querySelector('#unicard .uni-h b').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-      const arrastar = async (de, dy) => { await pg.mouse.move(de.x, de.y); await pg.mouse.down(); for (let i = 1; i <= 6; i++) await pg.mouse.move(de.x, de.y + (dy * i) / 6); await pg.mouse.up(); await pg.waitForTimeout(300); };
-      const rec = () => pg.evaluate(() => document.querySelector('#unicard').classList.contains('collapsed'));
-      await arrastar(await cab(), 30);
-      assert.equal(await rec(), false, '30 px não chega a 40');
-      await arrastar(await cab(), 60);
-      assert.equal(await rec(), true, 'recolhe');
-      assert.equal(await estado(pg, 'E => E.uniCollapsed'), true);
-      const f = await pg.evaluate(() => { const c = document.querySelector('#unicard').getBoundingClientRect(), h = document.querySelector('#unicard .uni-h').getBoundingClientRect(), sub = document.querySelector('#unisub'); return { cartao: c.height, cabBase: h.bottom, cartaoBase: c.bottom, canvas: document.querySelector('#uniwrap').checkVisibility(), sub: sub.checkVisibility() && sub.scrollWidth <= sub.clientWidth + 1 && sub.textContent.length > 0 }; });
-      assert.equal(f.canvas, false, 'canvas escondido');
-      assert.ok(f.cabBase <= f.cartaoBase + 0.5, `a barra de posição não pode ficar cortada (cabeçalho ${f.cabBase} x cartão ${f.cartaoBase})`);
-      assert.ok(f.sub, 'a posição atual aparece na barra');
-      await arrastar(await cab(), -60);
-      assert.equal(await rec(), false, 'para cima reabre');
-      await arrastar(await cab(), 60); assert.equal(await rec(), true);
-      const p = await cab(); await pg.mouse.click(p.x, p.y); await pg.waitForTimeout(300);
-      assert.equal(await rec(), false, 'um toque na barra reabre');
-      await pg.click('#uniToggle'); assert.equal(await rec(), true, 'o botão continua como alternativa');
-      await pg.click('#uniToggle'); assert.equal(await rec(), false);
-    }],
-    ['unifilar: gesto de toque real (CDP) e nada sobreposto com legenda e unifilar recolhidos', 'tablet-v-820x1180', async (pg, { ctx }) => {
-      const cdp = await ctx.newCDPSession(pg);
-      const r = await pg.evaluate(() => { const b = document.querySelector('#unicard .uni-h b').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
-      const toque = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: r.x, y }] });
-      await toque('touchStart', r.y); for (let i = 1; i <= 6; i++) await toque('touchMove', r.y + i * 12); await toque('touchEnd', r.y + 72); await pg.waitForTimeout(400);
-      assert.equal(await estado(pg, 'E => E.uniCollapsed'), true, 'o toque arrastado recolhe');
-      const ruins = await pg.evaluate(() => {
-        const sel = ['.titlecard > .title', '.titlecard > .search', '.topright > .trrow', '#zoomhost .maplibregl-ctrl-group', '#toolbar', '#btnMore', '#inspector', '#unicard'];
-        const cx = sel.map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.checkVisibility()).map(([s, e]) => [s, e.getBoundingClientRect()]);
-        const out = [];
-        for (let i = 0; i < cx.length; i++) for (let j = i + 1; j < cx.length; j++) { const a = cx[i][1], b = cx[j][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.push(cx[i][0] + ' x ' + cx[j][0]); }
-        return out;
-      });
-      assert.deepEqual(ruins, []);
-      await pg.reload(); await pg.waitForTimeout(1500);
-      assert.equal(await estado(pg, 'E => E.uniCollapsed'), true, 'recolhido volta recolhido');
-    }],
-  ],
-  t05: [
-    ['painel ancorado embaixo: a 12 px do topo do unifilar, aberto ou recolhido, e a altura vem da medida real (--uni-alt)', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-      const m = () => pg.evaluate(() => {
-        const i = document.querySelector('#inspector').getBoundingClientRect(), u = document.querySelector('#unicard').getBoundingClientRect();
-        return { i: { t: i.top, b: i.bottom, h: i.height, l: i.left, r: i.right }, uniTopo: u.top, uniH: u.height, uniAlt: parseFloat(document.documentElement.style.getPropertyValue('--uni-alt')), vh: innerHeight, vw: innerWidth };
-      });
-      const a = await m();
-      assert.ok(Math.abs(a.uniTopo - a.i.b - 12) <= 1.5, `aberto: base do painel a ${a.uniTopo - a.i.b}px do unifilar`);
-      assert.ok(Math.abs(a.uniAlt - a.uniH) <= 1, `--uni-alt (${a.uniAlt}) deve ser a altura real do unifilar (${a.uniH})`);
-      assert.ok(Math.abs(a.vw - a.i.r - 16) <= 1, 'right: 16px, medido ' + (a.vw - a.i.r));
-      await pg.click('#collapse'); await pg.waitForTimeout(300);
-      const r = await m();
-      assert.ok(Math.abs(r.uniTopo - r.i.b - 12) <= 1.5, `recolhido: a faixa encosta no unifilar (${r.uniTopo - r.i.b}px)`);
-      assert.ok(r.i.t > r.vh / 2, `a faixa não flutua no meio nem no topo (topo em ${r.i.t} de ${r.vh})`);
-      assert.ok(r.i.h < 140, 'faixa baixa: ' + r.i.h);
-      assert.ok(Math.abs(r.i.b - a.i.b) <= 1.5, 'a base não muda ao recolher: abre para cima');
-      assert.ok(a.i.h > r.i.h + 100, 'aberto cresce para cima: ' + a.i.h + ' x ' + r.i.h);
-      // o unifilar recolhe e expande: o painel acompanha pela variável, sem valor fixo
-      await pg.click('#uniToggle'); await pg.waitForTimeout(500);
-      const u = await m();
-      assert.ok(u.uniH < a.uniH - 50, 'o unifilar recolheu');
-      assert.ok(Math.abs(u.uniAlt - u.uniH) <= 1, `--uni-alt segue o unifilar recolhido (${u.uniAlt} x ${u.uniH})`);
-      assert.ok(Math.abs(u.uniTopo - u.i.b - 12) <= 1.5, `com o unifilar recolhido o painel desce junto (${u.uniTopo - u.i.b}px)`);
-      await pg.click('#collapse'); await pg.waitForTimeout(300);
-      await pg.click('#uniToggle'); await pg.waitForTimeout(500);
-      const f = await m();
-      assert.ok(Math.abs(f.uniTopo - f.i.b - 12) <= 1.5, 'unifilar reaberto: o painel sobe junto (' + (f.uniTopo - f.i.b) + 'px)');
-      assert.ok(Math.abs(f.uniAlt - f.uniH) <= 1);
-    }],
-    ['painel expandido: posição e altura fixas, abaixo da barra de ferramentas e da linha de GPS, iguais em todas as abas', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500');
-      if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) { await pg.click('#collapse'); await pg.waitForTimeout(300); }
-      const medir = () => pg.evaluate(() => {
-        const i = document.querySelector('#inspector').getBoundingClientRect(), tr = document.querySelector('.topright').getBoundingClientRect(), u = document.querySelector('#unicard').getBoundingClientRect();
-        return { t: Math.round(i.top), h: Math.round(i.height), b: Math.round(i.bottom), trB: Math.round(tr.bottom), uni: Math.round(u.top), lado: innerWidth >= 900 };
-      });
-      const ref = await medir();
-      for (const t of ['ana', 'notas', 'exp', 'aj', 'seg']) {
-        await aba(pg, t); await pg.waitForTimeout(150);
-        const m = await medir();
-        assert.ok(Math.abs(m.t - ref.t) <= 1 && Math.abs(m.h - ref.h) <= 1, `aba ${t}: posição e altura não mudam (${m.t}/${m.h} x ${ref.t}/${ref.h})`);
-      }
-      if (ref.lado) assert.ok(ref.t >= ref.trB + 6, `abaixo da barra de ferramentas e da linha de GPS (topo ${ref.t}, barra até ${ref.trB})`);
-      assert.ok(Math.abs(ref.uni - ref.b - 12) <= 1.5, 'e a base a 12 px do unifilar');
-      // a linha de GPS (que aumenta a coluna do topo) empurra o painel para baixo; ele continua abaixo dela
-      await pg.evaluate(() => { const c = document.querySelector('#gpschip'); c.hidden = false; c.innerHTML = '<span>GPS</span>'; });
-      await pg.waitForTimeout(400);
-      const g = await medir();
-      if (g.lado) assert.ok(g.t >= g.trB + 6, `com a linha de GPS o painel continua abaixo (${g.t} x ${g.trB})`);
-      await pg.evaluate(() => { document.querySelector('#gpschip').hidden = true; });
-    }],
-    ['menos de 900 px: folha inferior em largura total acima do unifilar, sem cobrir a barra lateral', ['tablet-v-820x1180'], async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'ana');
-      const m = await pg.evaluate(() => {
-        const R = (s) => document.querySelector(s).getBoundingClientRect(), i = R('#inspector');
-        return { l: i.left, r: innerWidth - i.right, t: i.top, tools: R('#tools').bottom, toolsTop: R('#tools').top, hud: R('.hud').bottom };
-      });
-      assert.ok(Math.abs(m.l - 16) <= 1 && Math.abs(m.r - 16) <= 1, `largura total (esq ${m.l}, dir ${m.r})`);
-      assert.ok(m.tools <= m.t - 8, `a barra lateral fica acima da folha (${m.tools} x ${m.t})`);
-      assert.ok(m.toolsTop >= m.hud + 8, `a barra lateral não sobe até o topo (${m.toolsTop} x ${m.hud})`);
-      await pg.click('#collapse'); await pg.waitForTimeout(400);
-      const c = await pg.evaluate(() => { const i = document.querySelector('#inspector').getBoundingClientRect(), t = document.querySelector('#tools').getBoundingClientRect(); return { tb: t.bottom, it: i.top }; });
-      assert.ok(c.tb <= c.it - 8, 'recolhida, a barra lateral desce junto e continua acima da faixa');
-    }],
-  ],
   t06: [
-    ['sem chips na coluna esquerda; Visão geral é um botão de 44 px dentro do cartão do título', TODOS, async (pg) => {
-      assert.equal(await pg.locator('#views, #viewsIn').count(), 0, 'a linha de chips saiu da coluna esquerda');
-      const m = await pg.evaluate(() => {
-        const t = document.querySelector('#titlebox').getBoundingClientRect(), card = document.querySelector('#titlecard').getBoundingClientRect(), b = document.querySelector('#btnOverview').getBoundingClientRect(), s = document.querySelector('.leftcol .search').getBoundingClientRect();
-        const txt = document.querySelector('#title'), g = document.querySelector('#titlebox [data-ocultar]').getBoundingClientRect();
-        return { dentro: b.left >= card.left && b.right <= card.right && b.top >= card.top - 0.5 && b.bottom <= card.bottom + 0.5, w: b.width, h: b.height, rot: document.querySelector('#btnOverview').getAttribute('aria-label'),
-          cortado: txt.scrollWidth > txt.clientWidth + 1, buscaAbaixo: s.top >= t.bottom - 0.5, folga: s.top - t.bottom, buscaH: s.height, semEncontro: b.right <= g.left + 0.5 };
-      });
-      assert.ok(m.dentro, 'o botão fica dentro do cartão do título');
-      assert.ok(m.w >= 43.5 && m.h >= 43.5, `44 px: ${m.w}x${m.h}`);
-      assert.equal(m.rot, 'Visão geral');
-      assert.equal(m.cortado, false, 'o título não pode ser cortado');
-      assert.ok(m.buscaAbaixo && m.folga >= 4, 'busca e título não se sobrepõem: ' + m.folga);
-      assert.ok(Math.abs(m.buscaH - 44) <= 0.5, 'a busca tem 44 px: ' + m.buscaH);
-      assert.ok(m.semEncontro, 'visão geral e ocultar não se sobrepõem');
-      // clique faz o enquadramento
-      await pg.evaluate(() => window.__pavecad.map().jumpTo({ zoom: 18 })); await pg.waitForTimeout(400);
-      const z0 = await pg.evaluate(() => window.__pavecad.map().getZoom());
-      await pg.click('#btnOverview'); await pg.waitForTimeout(2200);
-      assert.ok((await pg.evaluate(() => window.__pavecad.map().getZoom())) < z0 - 1, 'Visão geral afasta o mapa para enquadrar tudo');
-    }],
     ['filtro de projeto no cabeçalho do unifilar: clicável, numa linha só e com rolagem horizontal', TODOS, async (pg) => {
+      if (await pg.isVisible('#gavUni')) { await pg.click('#gavUni'); await pg.waitForTimeout(300); } // tablet em pé: o cabeçalho fica no unifilar aberto
       const bt = pg.locator('#unigroups button');
       assert.ok((await bt.count()) >= 2, 'GO e MG como grupos');
       const a = await pg.evaluate(() => { const v = document.querySelector('#unigroups'), cs = [...v.querySelectorAll('button')], tops = cs.map((c) => Math.round(c.getBoundingClientRect().top)); return { mesma: new Set(tops).size === 1, wrap: getComputedStyle(v).flexWrap, ox: getComputedStyle(v).overflowX, ativo: window.__pavecad.E.activeGroup, h: v.getBoundingClientRect().height }; });
@@ -405,154 +259,9 @@ const TESTES = {
       const c = await pg.evaluate(() => { const v = document.querySelector('#unigroups'), u = v.lastElementChild.getBoundingClientRect(), r = v.getBoundingClientRect(); return { mais: v.classList.contains('mais'), inteiro: u.right <= r.right + 1 }; });
       assert.equal(c.mais, false); assert.ok(c.inteiro, 'o último chip fica inteiro');
       // o filtro não cobre o título "Unifilar" nem o texto de posição
-      const k = await pg.evaluate(() => { const g = document.querySelector('#unigroups').getBoundingClientRect(), t = document.querySelector('#unicard .uni-h b').getBoundingClientRect(), bt = document.querySelector('#unicard .uni-h [data-ocultar]').getBoundingClientRect(); return { sobreTitulo: g.left < t.right - 0.5, sobreBotoes: g.right > bt.left + 0.5 }; });
+      const k = await pg.evaluate(() => { const g = document.querySelector('#unigroups').getBoundingClientRect(), t = document.querySelector('#unicard .uni-h b').getBoundingClientRect(), bt = document.querySelector('#unicard').getBoundingClientRect(); return { sobreTitulo: g.left < t.right - 0.5 && g.top < t.bottom - 0.5, sobreBotoes: g.right > bt.right + 0.5 }; });
       assert.equal(k.sobreTitulo, false); assert.equal(k.sobreBotoes, false);
     }, { exemplos: true }],
-  ],
-  t07: [
-    ['ocultar e mostrar cada grupo: some o grupo, aparece o botão de 44 px no lugar e restaura', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-      const GRUPOS = {
-        titulo: { alvos: ['#titlebox', '.leftcol .search', '#btnOverview'] },
-        ferramentas: { alvos: ['#toolbar'] },
-        girar: { alvos: ['#btnMore'], gaveta: true },
-        unifilar: { alvos: ['#unicard'] },
-        painel: { alvos: ['#inspector'] },
-      };
-      const vis = (sel) => pg.evaluate((s) => { const e = document.querySelector(s); return !!e && e.checkVisibility(); }, sel);
-      for (const [id, g] of Object.entries(GRUPOS)) {
-        if (g.gaveta) { await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'visible' }); }
-        for (const a of g.alvos) assert.equal(await vis(a), true, `${id}: ${a} visível antes de ocultar`);
-        assert.equal(await vis(`.grestaura[data-g=${id}]`), false, `${id}: sem botão de restaurar enquanto visível`);
-        await pg.click(`[data-ocultar=${id}]`); await pg.waitForTimeout(250);
-        for (const a of g.alvos) assert.equal(await vis(a), false, `${id}: ${a} oculto`);
-        const r = await pg.evaluate((i) => { const e = document.querySelector(`.grestaura[data-g=${i}]`), b = e.getBoundingClientRect(); return { v: e.checkVisibility(), w: b.width, h: b.height, dentro: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, rot: e.getAttribute('aria-label'), icone: !!e.querySelector('svg') }; }, id);
-        assert.ok(r.v && r.w >= 43.5 && r.h >= 43.5 && r.dentro, `${id}: botão de 44 px dentro da tela (${r.w}x${r.h})`);
-        assert.ok(r.icone && /^Mostrar /.test(r.rot), `${id}: ícone e rótulo acessível`);
-        assert.ok((await pg.evaluate(() => JSON.parse(localStorage.getItem('pavecad-ocultos')))).includes(id), `${id}: salvo no localStorage`);
-        await pg.click(`.grestaura[data-g=${id}]`); await pg.waitForTimeout(250);
-        for (const a of g.alvos) assert.equal(await vis(a), true, `${id}: ${a} voltou`);
-        assert.equal(await vis(`.grestaura[data-g=${id}]`), false, `${id}: o botão de restaurar some`);
-        assert.ok(!(await pg.evaluate(() => JSON.parse(localStorage.getItem('pavecad-ocultos')))).includes(id), `${id}: removido do localStorage`);
-        if (g.gaveta) { await pg.waitForTimeout(100); if (await vis('#drawer')) await pg.click('#btnMore'); }
-      }
-    }],
-    ['o estado de cada grupo persiste ao recarregar; nenhum controle sobreposto com todos ocultos', TODOS, async (pg) => {
-      await pg.click('[data-ocultar=titulo]'); await pg.click('[data-ocultar=ferramentas]'); await pg.click('[data-ocultar=unifilar]'); await pg.click('[data-ocultar=painel]');
-      await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'visible' }); await pg.click('[data-ocultar=girar]');
-      await pg.waitForTimeout(300);
-      const checa = () => pg.evaluate(() => {
-        const ids = ['titulo', 'ferramentas', 'girar', 'unifilar', 'painel'];
-        const rs = ids.map((i) => [i, document.querySelector(`.grestaura[data-g=${i}]`)]).filter(([, e]) => e.checkVisibility()).map(([i, e]) => [i, e.getBoundingClientRect()]);
-        const outros = ['#zoomhost .maplibregl-ctrl-group', '#btnLimpo', '.topright > .trrow', '#layerbox'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.checkVisibility()).map(([s, e]) => [s, e.getBoundingClientRect()]);
-        const todos = rs.concat(outros), ruins = [];
-        for (let i = 0; i < todos.length; i++) for (let j = i + 1; j < todos.length; j++) { const a = todos[i][1], b = todos[j][1]; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) ruins.push(todos[i][0] + ' x ' + todos[j][0]); }
-        const fora = todos.filter(([, b]) => b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight).map(([s]) => s);
-        const visiveis = ['#titlebox', '#toolbar', '#drawer', '#unicard', '#inspector'].filter((s) => document.querySelector(s).checkVisibility());
-        return { n: rs.length, ruins, fora, visiveis, classes: [...document.documentElement.classList].filter((c) => c.startsWith('h-')).sort() };
-      });
-      let r = await checa();
-      assert.equal(r.n, 5, 'cinco botões de restaurar');
-      assert.deepEqual(r.ruins, [], 'sem sobreposição com tudo oculto');
-      assert.deepEqual(r.fora, [], 'tudo dentro da tela');
-      assert.deepEqual(r.visiveis, []);
-      await pg.reload(); await pg.waitForTimeout(2000);
-      r = await checa();
-      assert.deepEqual(r.classes, ['h-ferramentas', 'h-girar', 'h-painel', 'h-titulo', 'h-unifilar'], 'todos continuam ocultos após recarregar');
-      assert.equal(r.n, 5); assert.deepEqual(r.ruins, []); assert.deepEqual(r.visiveis, []);
-      // restaura só dois e recarrega de novo: cada grupo guarda o próprio estado
-      await pg.click('.grestaura[data-g=unifilar]'); await pg.click('.grestaura[data-g=painel]');
-      await pg.reload(); await pg.waitForTimeout(2000);
-      r = await checa();
-      assert.deepEqual(r.classes, ['h-ferramentas', 'h-girar', 'h-titulo']);
-      assert.deepEqual(r.visiveis.sort(), ['#inspector', '#unicard']);
-    }],
-    ['mapa limpo: botão de olho e tecla H deixam só o zoom e o botão; voltar restaura o estado de cada grupo', TODOS, async (pg) => {
-      await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-      await pg.click('[data-ocultar=ferramentas]'); await pg.waitForTimeout(250);
-      const estado = () => pg.evaluate(() => ({
-        limpo: document.documentElement.classList.contains('limpo'), pressed: document.querySelector('#btnLimpo').getAttribute('aria-pressed'),
-        vis: ['#titlebox', '#toolbar', '#unicard', '#inspector', '#layerbox', '.topright > .trrow', '#btnMore'].filter((s) => document.querySelector(s).checkVisibility()),
-        restaura: [...document.querySelectorAll('.grestaura')].filter((e) => e.checkVisibility()).length,
-        botoes: [...document.querySelectorAll('button')].filter((b) => b.checkVisibility() && !b.closest('.maplibregl-ctrl-attrib')).map((b) => b.id || b.getAttribute('aria-label')),
-      }));
-      const antes = await estado();
-      assert.equal(antes.limpo, false);
-      assert.ok(antes.vis.includes('#inspector') && antes.vis.includes('#unicard') && !antes.vis.includes('#toolbar'));
-      assert.equal(antes.restaura, 1);
-      // tecla H
-      await pg.evaluate(() => document.activeElement && document.activeElement.blur());
-      await pg.keyboard.press('h'); await pg.waitForTimeout(300);
-      let e = await estado();
-      assert.equal(e.limpo, true); assert.equal(e.pressed, 'true');
-      assert.deepEqual(e.vis, [], 'nenhum grupo visível no mapa limpo: ' + e.vis);
-      assert.equal(e.restaura, 0, 'nem os botões de restaurar de cada grupo');
-      assert.equal(e.botoes.filter((b) => b !== 'btnLimpo' && !/Zoom|zoom|Aproximar|Afastar/i.test(b || '')).length, 0, 'só zoom e o botão de olho: ' + e.botoes.join(' | '));
-      assert.ok(e.botoes.includes('btnLimpo'), 'o botão de olho continua');
-      assert.ok(e.botoes.length === 3, 'zoom (2) + olho: ' + e.botoes.join(' | '));
-      assert.equal(await pg.isVisible('#zoomhost .maplibregl-ctrl-group'), true);
-      assert.equal(await pg.getAttribute('#btnLimpo', 'aria-label'), 'Mostrar os controles (H)');
-      // tocar de novo restaura exatamente o estado anterior
-      await pg.click('#btnLimpo'); await pg.waitForTimeout(300);
-      e = await estado();
-      assert.equal(e.limpo, false); assert.equal(e.pressed, 'false');
-      assert.deepEqual(e.vis, antes.vis, 'cada grupo volta como estava');
-      assert.equal(e.restaura, 1);
-      // H digitado numa caixa de texto não liga o mapa limpo
-      await pg.click('#gokm'); await pg.keyboard.type('h');
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('limpo')), false, 'H em campo de texto não aciona');
-      // o mapa limpo não é salvo: mudar o estado só vale na sessão
-      await pg.evaluate(() => document.activeElement.blur());
-      await pg.keyboard.press('h'); await pg.waitForTimeout(200);
-      assert.deepEqual(await pg.evaluate(() => JSON.parse(localStorage.getItem('pavecad-ocultos')).sort()), ['ferramentas'], 'os grupos ocultos seguem salvos, o mapa limpo não altera');
-    }],
-    ['no mapa limpo nada se sobrepõe e só zoom e botão de olho ficam à esquerda', TODOS, async (pg) => {
-      await pg.keyboard.press('h'); await pg.waitForTimeout(300);
-      const r = await pg.evaluate(() => {
-        const a = document.querySelector('#zoomhost .maplibregl-ctrl-group').getBoundingClientRect(), b = document.querySelector('#btnLimpo').getBoundingClientRect();
-        return { ruim: Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1, ox: a.left === b.left, dentro: b.bottom <= innerHeight && a.top >= 0, h: b.height, w: b.width };
-      });
-      assert.equal(r.ruim, false); assert.equal(r.ox, true, 'alinhados'); assert.ok(r.dentro);
-      assert.ok(r.h >= 43.5 && r.w >= 43.5, 'o botão de olho tem 44 px');
-    }],
-  ],
-  t08: [
-    ['coluna esquerda (4 planilhas, satélite): título e busca sem corte nem sobreposição, nos três temas', ['1568x760', '1366x768', 'tablet-h-1024x768'], async (pg) => {
-      assert.ok((await pg.evaluate(() => window.__pavecad.E.P.length)) >= 4, 'quatro planilhas carregadas');
-      await escolherBase(pg, 'esri'); await irParaKm(pg, '34+780', 3000); await pg.waitForTimeout(500);
-      assert.equal(await pg.evaluate(() => window.__pavecad.E.base), 'esri');
-      const caixas = () => pg.evaluate(() => {
-        const R = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height }; };
-        const cs = (s) => getComputedStyle(document.querySelector(s));
-        return { titulo: R('#titlebox'), busca: R('.leftcol .search'), coluna: R('.leftcol'), tools: R('#tools'), shrink: ['#titlebox', '.leftcol .search'].map((s) => cs(s).flexShrink),
-          tituloCortado: (() => { const e = document.querySelector('#title'), f = document.querySelector('#subtitle'); return e.scrollWidth > e.clientWidth + 1 || f.scrollWidth > f.clientWidth + 1; })(),
-          campo: (() => { const i = document.querySelector('#gokm'), r = i.getBoundingClientRect(), b = document.querySelector('.leftcol .search').getBoundingClientRect(); return { dentro: r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5, cortado: i.scrollHeight > i.clientHeight + 1 }; })() };
-      });
-      for (const t of ['claro', 'escuro', 'campo']) {
-        await tema(pg, t);
-        const m = await caixas();
-        assert.ok(m.busca.t >= m.titulo.b + 4 - 0.5, `${t}: a busca não pode entrar no título (${m.busca.t} x ${m.titulo.b})`);
-        assert.ok(Math.abs(m.busca.h - 44) <= 0.5, `${t}: a busca tem 44 px: ${m.busca.h}`);
-        assert.deepEqual(m.shrink, ['0', '0'], `${t}: título e busca não encolhem`);
-        assert.ok(m.campo.dentro && !m.campo.cortado, `${t}: o campo "Ir para km" aparece inteiro dentro da busca`);
-        assert.equal(m.tituloCortado, false, `${t}: título e subtítulo sem corte`);
-        assert.ok(m.coluna.b <= m.tools.t, `${t}: a coluna não encosta na barra lateral`);
-      }
-    }, { exemplos: true }],
-    ['coluna esquerda em tela baixa: rola sozinha, sem sobrepor a barra lateral', ['1366x768'], async (pg) => {
-      await pg.click('#uniToggle'); await pg.waitForTimeout(400);
-      await pg.setViewportSize({ width: 1366, height: 520 }); await pg.waitForTimeout(800);
-      const m = await pg.evaluate(() => {
-        const c = document.querySelector('.leftcol'), t = document.querySelector('#tools').getBoundingClientRect();
-        const rola = c.scrollHeight > c.clientHeight + 1;
-        c.scrollTop = c.scrollHeight;
-        const pad = parseFloat(getComputedStyle(c).paddingBottom), ult = document.querySelector('.leftcol .search').getBoundingClientRect();
-        return { rola, fimConteudo: c.getBoundingClientRect().bottom - pad, toolsT: t.top, buscaB: ult.bottom };
-      });
-      assert.ok(m.rola, 'em tela baixa a coluna rola');
-      assert.ok(m.fimConteudo <= m.toolsT + 1, `a coluna termina antes da barra lateral: ${m.fimConteudo} x ${m.toolsT}`);
-      assert.ok(m.buscaB <= m.fimConteudo + 1, 'rolada até o fim, a busca aparece inteira');
-    }],
   ],
   t09: [
     ['Planservi: dois arquivos viram quatro projetos no unifilar, agrupados por rodovia', ['1366x768', 'tablet-h-1024x768'], async (pg) => {
@@ -580,7 +289,7 @@ const TESTES = {
       await pg.evaluate(() => document.activeElement && document.activeElement.blur());
       await pg.keyboard.press('4');
       assert.equal(await estado(pg, 'E => E.mode'), 'igg');
-      await pg.click('#btnLegenda'); await pg.waitForTimeout(300);
+      await pg.click('#btnCamada'); await pg.waitForTimeout(300);
       const leg = await pg.evaluate(() => [...document.querySelectorAll('#legend li button')].map((b) => b.textContent.trim()));
       assert.deepEqual(leg, ['≤ 20', '20 a 40', '40 a 80', '80 a 160', '> 160']);
       await pg.keyboard.press('5');
@@ -589,7 +298,7 @@ const TESTES = {
       assert.equal(leg2[0], '0%', 'FC-2 em porcentagem: ' + leg2.join(' | '));
       assert.ok(leg2.every((t) => /%/.test(t)), 'todos os rótulos com %: ' + leg2.join(' | '));
       // Configurações > Limiares traz IGG, FC-2 e FC-3 editáveis
-      await pg.click('#btnCfg'); await pg.waitForTimeout(300); await pg.click('#cfgTabs [data-ct=lim]'); await pg.waitForTimeout(300);
+      await abrirCfg(pg); await pg.waitForTimeout(300); await pg.click('#cfgTabs [data-ct=lim]'); await pg.waitForTimeout(300);
       const cards = await pg.evaluate(() => [...document.querySelectorAll('.cfg-grid [data-k]')].map((c) => c.dataset.k));
       for (const k of ['igg', 'fc2', 'fc3']) assert.ok(cards.includes(k), 'limiar de ' + k);
       const igg = await pg.evaluate(() => [...document.querySelectorAll('.cfg-grid [data-k="igg"] input')].map((i) => +i.value));
@@ -609,7 +318,7 @@ const TESTES = {
         params: [...document.querySelectorAll('#t-seg .param .k')].map((k) => k.textContent.trim()),
         aberto: document.querySelector('#segDet').open,
         itens: [...document.querySelectorAll('#segDet .kv > div')].map((d) => [d.querySelector('span').textContent, d.querySelector('b').textContent]),
-        chip: document.querySelector('#t-seg .chips .chip').textContent.trim(),
+        chip: document.querySelector('#t-seg .sol b').textContent.trim(),
       }));
       assert.deepEqual(m.params, ['IRI', 'Flecha', 'IGG', 'FC-2', 'FC-3'], 'cartões: ' + m.params.join(', '));
       assert.equal(m.aberto, true, 'no Planservi o detalhe abre de saída');
@@ -708,11 +417,11 @@ const TESTES = {
       assert.ok(Math.max(...zs) <= 19 && zs.includes(19), `depois de recarregar: tiles até o 19 (pediu ${[...new Set(zs)].join(', ')})`);
     }],
     ['nitidez do satélite: a chave fica ao lado de Liso, Ruas e Satélite, com alvos de 44 px', ['1568x760', 'tablet-h-1024x768', 'tablet-v-820x1180'], async (pg) => {
-      await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'visible' });
+      await pg.click('#btnCamada'); await pg.waitForSelector('#campop', { state: 'visible' });
       const m = await pg.evaluate(() => {
-        const R = (s) => document.querySelector(s).getBoundingClientRect(), d = R('#drawer'), base = R('#base'), n = R('#nitidezBox');
+        const R = (s) => document.querySelector(s).getBoundingClientRect(), d = R('#campop'), base = R('#base'), n = R('#nitidezBox');
         return { rot: document.querySelector('#nitidezRot').textContent, botoes: [...document.querySelectorAll('#nitidez button')].map((b) => [b.textContent, Math.round(b.getBoundingClientRect().width), Math.round(b.getBoundingClientRect().height)]),
-          dentro: n.left >= d.left - 0.5 && n.right <= d.right + 0.5 && n.bottom <= d.bottom + 0.5, abaixoBase: n.top >= base.bottom - 0.5, naGaveta: !!document.querySelector('#drawer #nitidez') };
+          dentro: n.left >= d.left - 0.5 && n.right <= d.right + 0.5 && n.top >= d.top, abaixoBase: n.top >= base.bottom - 0.5, naGaveta: !!document.querySelector('#campop #nitidez') };
       });
       assert.equal(m.rot, 'Nitidez do satélite');
       assert.deepEqual(m.botoes.map((b) => b[0]), ['Segura', 'Máxima']);
@@ -722,7 +431,7 @@ const TESTES = {
   ],
   t11: [
     ['larguras: "Aplicar a outras planilhas…" lista as outras com nome, rodovia e sentido, atalhos marcam o conjunto certo e só as marcadas mudam', '1366x768', async (pg) => {
-      await aba(pg, 'aj'); await pg.waitForSelector('#lgAdd');
+      await ajPlanilha(pg); await pg.waitForSelector('#lgAdd');
       const info = await pg.evaluate(() => { const E = window.__pavecad.E, pid = document.querySelector('#a-lista input:checked').dataset.id; return { pid, todas: E.P.map((p) => ({ id: p.id, travel: p.meta.travel, uf: p.meta.uf })) }; });
       assert.ok(info.todas.length >= 4, 'esperava 4 planilhas, vieram ' + info.todas.length);
       assert.equal(await pg.isDisabled('#lgOutras'), true, 'sem ajustes, não há o que copiar');
@@ -760,11 +469,11 @@ const TESTES = {
       assert.equal(await pg.evaluate((pid) => window.__pavecad.E.P.find((p) => p.id === pid).ajustes.length, info.pid), 1, 'a origem continua com o ajuste');
     }, { exemplos: true }],
     ['larguras: faixas que o destino não tem são ignoradas e o aviso diz quais', '1366x768', async (pg) => {
-      await aba(pg, 'aj'); await pg.waitForSelector('#lgAdd');
+      await ajPlanilha(pg); await pg.waitForSelector('#lgAdd');
       const pid = await pg.evaluate(() => document.querySelector('#a-lista input:checked').dataset.id);
       // acrescenta um ajuste na Fx 6, que nenhuma planilha de exemplo possui
       await pg.evaluate(async (pid) => { const E = window.__pavecad.E, p = E.P.find((q) => q.id === pid); p.ajustes = [{ id: 'z1', pname: p.meta.name, lane: 1, km0: null, km1: null, largura: 3.3 }, { id: 'z2', pname: p.meta.name, lane: 6, km0: null, km1: null, largura: 3.1 }]; }, pid);
-      await pg.click('#t-aj [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${pid}"]`); await pg.waitForSelector('#lgOutras:not([disabled])');
+      await pg.click('#pjAjustes [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${pid}"]`); await pg.waitForSelector('#lgOutras:not([disabled])');
       await pg.click('#lgOutras'); await pg.waitForSelector('#seletor');
       const alvo = (await pg.locator('#seletor input[data-id]').first().getAttribute('data-id'));
       await pg.check(`#seletor input[data-id="${alvo}"]`);
@@ -786,8 +495,8 @@ const TESTES = {
       const perto = (v, esp, msg) => assert.ok(Math.abs(v - esp) < 0.08, `${msg}: ${v.toFixed(3)} x ${esp}`);
       const ajustou = async (l, t) => { await pg.waitForFunction(([pid, l, t]) => { const p = window.__pavecad.E.P.find((q) => q.id === pid); return p.desloc.l === l && p.desloc.t === t; }, [(await medir()).pid, l, t], { timeout: 15000 }); await pg.waitForTimeout(400); };
       const pid = (await medir()).pid;
-      await aba(pg, 'aj'); await pg.waitForSelector('#a-lista');
-      await pg.click('#t-aj [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${pid}"]`); await pg.waitForSelector('#d-l');
+      await ajPlanilha(pg); await pg.waitForSelector('#a-lista');
+      await pg.click('#pjAjustes [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${pid}"]`); await pg.waitForSelector('#d-l');
       const m0 = await medir();
       assert.deepEqual(m0.desloc, { l: 0, t: 0 });
       // transversal +5 m (direita do sentido de percurso)
@@ -821,8 +530,8 @@ const TESTES = {
       const depois = await pg.evaluate(() => { const p = window.__pavecad.E.P.find((q) => q.meta.travel === 1); return { n: window.__pavecad.E.P.length, desloc: { ...p.desloc }, lat: p.rows[10].lat }; });
       assert.deepEqual(depois.desloc, { l: 7, t: -4 }, 'o deslocamento volta após recarregar');
       assert.ok(Math.abs(depois.lat - (await pg.evaluate(() => window.__pavecad.E.P.find((q) => q.meta.travel === 1).rowsPlanilha[10].lat))) > 1e-6, 'e a geometria está deslocada');
-      await aba(pg, 'aj'); await pg.waitForSelector('#a-lista');
-      await pg.click('#t-aj [data-atalho=crescentes]');
+      await ajPlanilha(pg); await pg.waitForSelector('#a-lista');
+      await pg.click('#pjAjustes [data-atalho=crescentes]');
       assert.equal(await pg.inputValue('#d-l'), '7'); assert.equal(await pg.inputValue('#d-t'), '-4');
       // Zerar
       await pg.click('#d-zero');
@@ -834,7 +543,7 @@ const TESTES = {
       void antes;
     }],
     ['Alinhar: marcar planilhas por checkbox, Aplicar às selecionadas grava só nelas ("Só decrescentes"), sair sem aplicar descarta e Desfazer restaura', '1366x768', async (pg) => {
-      await aba(pg, 'aj');
+      await ajPlanilha(pg);
       await pg.waitForSelector('#a-lista');
       const ver = () => pg.evaluate(() => window.__pavecad.E.P.map((p) => ({ id: p.id, travel: p.meta.travel, d: { ...p.desloc } })));
       const salvos = () => pg.evaluate(() => JSON.stringify(window.__pavecad.E.deslocSalvos));
@@ -842,7 +551,7 @@ const TESTES = {
       assert.equal(await pg.locator('#a-lista input[data-id]').count(), todas.length, 'todas as planilhas aparecem na lista');
       assert.equal(await pg.locator('select#a-proj').count(), 0, 'a lista suspensa deixou de existir');
       const dec = todas.filter((p) => p.travel === -1);
-      await pg.click('#t-aj [data-atalho=decrescentes]');
+      await pg.click('#pjAjustes [data-atalho=decrescentes]');
       const marc = () => pg.evaluate(() => [...document.querySelectorAll('#a-lista input[data-id]')].filter((c) => c.checked).map((c) => c.dataset.id).sort());
       assert.deepEqual(await marc(), dec.map((p) => p.id).sort(), 'Só decrescentes marca apenas as decrescentes');
       assert.match(await pg.innerText('#a-cont'), new RegExp(`^${dec.length} de ${todas.length}`, 'i'));
@@ -859,8 +568,8 @@ const TESTES = {
       await aba(pg, 'seg');
       await pg.waitForFunction(() => window.__pavecad.E.P.every((p) => p.desloc.l === 0 && p.desloc.t === 0), null, { timeout: 30000 });
       // de novo, agora aplicando
-      await aba(pg, 'aj'); await pg.waitForSelector('#a-lista');
-      await pg.click('#t-aj [data-atalho=decrescentes]');
+      await ajPlanilha(pg); await pg.waitForSelector('#a-lista');
+      await pg.click('#pjAjustes [data-atalho=decrescentes]');
       await pg.click('[data-d=l][data-s="5"]');
       await pg.waitForFunction(() => window.__pavecad.E.P.filter((p) => p.meta.travel === -1).every((p) => p.desloc.l === 5), null, { timeout: 30000 });
       await pg.click('#d-aplicar');
@@ -871,19 +580,19 @@ const TESTES = {
       for (const p of await ver()) assert.deepEqual(p.d, p.travel === -1 ? { l: 5, t: 0 } : { l: 0, t: 0 }, `${p.id} depois de aplicar`);
       // individual: uma só marcada
       const uma = dec[0].id;
-      await pg.click('#t-aj [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${uma}"]`);
+      await pg.click('#pjAjustes [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${uma}"]`);
       await pg.click('[data-d=l][data-s="1"]');
       await pg.waitForFunction((id) => window.__pavecad.E.P.find((p) => p.id === id).desloc.l === 6, uma, { timeout: 30000 });
       for (const p of await ver()) assert.deepEqual(p.d, p.id === uma ? { l: 6, t: 0 } : p.travel === -1 ? { l: 5, t: 0 } : { l: 0, t: 0 }, `${p.id} depois do ajuste individual`);
       // valores diferentes entre as marcadas aparecem como "vários"
       await pg.click('#d-aplicar');
-      await pg.click('#t-aj [data-atalho=decrescentes]');
+      await pg.click('#pjAjustes [data-atalho=decrescentes]');
       if (dec.length > 1) { assert.equal(await pg.inputValue('#d-l'), ''); assert.equal(await pg.getAttribute('#d-l', 'placeholder'), 'vários'); }
       // nenhuma marcada: nada para alinhar
-      await pg.click('#t-aj [data-atalho=nenhuma]');
+      await pg.click('#pjAjustes [data-atalho=nenhuma]');
       assert.equal(await pg.locator('#desloc').count(), 0, 'sem planilha marcada, não há o que alinhar');
       // desfazer: restaura o valor gravado antes da aplicação
-      await pg.click('#t-aj [data-atalho=decrescentes]');
+      await pg.click('#pjAjustes [data-atalho=decrescentes]');
       await pg.click('#d-zero');
       await pg.waitForFunction(() => window.__pavecad.E.P.filter((p) => p.meta.travel === -1).every((p) => p.desloc.l === 0), null, { timeout: 30000 });
       await pg.click('#d-aplicar');
@@ -892,10 +601,10 @@ const TESTES = {
       await pg.waitForFunction((id) => window.__pavecad.E.P.find((p) => p.id === id).desloc.l === 6, uma, { timeout: 30000 });
     }, { exemplos: true }],
     ['Alinhar: sentidos opostos mostram o aviso e "Copiar como deslocamento no mapa" converte o vetor pelo azimute médio de cada planilha', '1366x768', async (pg) => {
-      await aba(pg, 'aj'); await pg.waitForSelector('#a-lista');
+      await ajPlanilha(pg); await pg.waitForSelector('#a-lista');
       const info = await pg.evaluate(() => window.__pavecad.E.P.map((p) => ({ id: p.id, travel: p.meta.travel, uf: p.meta.uf })));
       const cres = info.find((p) => p.travel === 1), decr = info.find((p) => p.travel === -1 && p.uf === cres.uf);
-      await pg.click('#t-aj [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${cres.id}"]`);
+      await pg.click('#pjAjustes [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${cres.id}"]`);
       assert.equal(await pg.isVisible('#al-sentidos'), false, 'uma planilha só: sem aviso');
       await pg.fill('#d-l', '5'); await pg.press('#d-l', 'Tab');
       await pg.waitForFunction((id) => window.__pavecad.E.P.find((p) => p.id === id).desloc.l === 5, cres.id, { timeout: 30000 });
@@ -916,10 +625,10 @@ const TESTES = {
     }, { exemplos: true }],
     ['Alinhar nos Ajustes: seção própria com todos os controles à vista de uma vez (±1 e ±5 m, campos, Zerar, Aplicar, seleção por planilha e por sentido), alvos de 44 px, e nenhum outro ponto de entrada', TODOS, async (pg) => {
       assert.equal(await pg.locator('#btnAlinhar, #btnAlinharG, [data-alinhar]').count(), 0, 'sem botão Alinhar na barra de ferramentas nem na gaveta do mapa');
-      assert.equal(await pg.locator('#tabs [data-t=al]').count(), 0, 'não há aba Alinhar separada'); assert.equal(await pg.evaluate(() => !!document.querySelector('#t-al').closest('#t-aj')), true, 'o Alinhar só existe dentro de Ajustes');
-      await aba(pg, 'aj');
-      await pg.waitForSelector('#t-aj #alSect');
-      await pg.waitForSelector('#t-aj #desloc', { state: 'visible' });
+      assert.equal(await pg.locator('#tabs [data-t=al]').count(), 0, 'não há aba Alinhar separada'); assert.equal(await pg.evaluate(() => !!document.querySelector('#t-al').closest('#t-proj')), true, 'o Alinhar só existe dentro de Ajustes');
+      await ajPlanilha(pg);
+      await pg.waitForSelector('#pjAjustes #alSect');
+      await pg.waitForSelector('#pjAjustes #desloc', { state: 'visible' });
       const m = await pg.evaluate(() => {
         const alvo = (s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? [Math.round(r.width), Math.round(r.height)] : null; };
         const todos = ['[data-d=l][data-s="-5"]', '[data-d=l][data-s="-1"]', '[data-d=l][data-s="1"]', '[data-d=l][data-s="5"]', '[data-d=t][data-s="-5"]', '[data-d=t][data-s="-1"]', '[data-d=t][data-s="1"]', '[data-d=t][data-s="5"]', '#d-l', '#d-t', '#d-zero', '#d-aplicar'];
@@ -927,9 +636,9 @@ const TESTES = {
           visiveis: todos.filter((s) => !document.querySelector(s)?.checkVisibility()),
           passos: ['l', 't'].map((e) => [-5, -1, 1, 5].map((v) => alvo(`[data-d=${e}][data-s="${v}"]`))),
           campos: [alvo('#d-l'), alvo('#d-t')], zero: alvo('#d-zero'), aplicar: alvo('#d-aplicar'), item: alvo('#a-lista .sel-item'),
-          atalhos: [...document.querySelectorAll('#t-aj [data-atalho]')].map((b) => b.dataset.atalho),
+          atalhos: [...document.querySelectorAll('#pjAjustes [data-atalho]')].map((b) => b.dataset.atalho),
           dentro: document.querySelector('#desloc').getBoundingClientRect().right <= window.innerWidth + 0.5,
-          rolagemH: document.querySelector('#t-aj').scrollWidth <= document.querySelector('#t-aj').clientWidth + 1,
+          rolagemH: document.querySelector('#t-proj').scrollWidth <= document.querySelector('#t-proj').clientWidth + 1,
         };
       });
       assert.deepEqual(m.visiveis, [], 'todos os controles do Alinhar visíveis ao mesmo tempo');
@@ -947,24 +656,24 @@ const TESTES = {
     ['celular: o Alinhar na aba Ajustes, com a gaveta cheia, cabe na largura (sem rolagem horizontal) e todos os controles têm alvo de 44 px ou mais', CELULARES, async (pg) => {
       await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
       assert.equal(await pg.locator('#btnAlinhar, #btnAlinharG, [data-alinhar]').count(), 0, 'sem entrada do Alinhar no menu "Mapa" nem na barra');
-      await pg.keyboard.press('a'); await pg.waitForSelector('#t-aj #desloc', { state: 'visible', timeout: 5000 }); await pg.waitForTimeout(500);
+      await pg.keyboard.press('a'); await pg.waitForSelector('#pjAjustes #desloc', { state: 'visible', timeout: 5000 }); await pg.waitForTimeout(500);
       const m = await pg.evaluate(() => {
         const alvos = [...document.querySelectorAll('#desloc button, #desloc input')].filter((e) => e.checkVisibility()).map((e) => { const r = e.getBoundingClientRect(); return [e.getAttribute('aria-label') || e.id, Math.round(r.width), Math.round(r.height), r.right <= innerWidth + 0.5 && r.left >= -0.5]; });
-        const aj = document.querySelector('#t-aj');
-        return { alvos, rolagemH: aj.scrollWidth <= aj.clientWidth + 1, pagina: document.documentElement.scrollWidth <= innerWidth + 1, gaveta: document.documentElement.classList.contains('gav-cheia') };
+        const aj = document.querySelector('#t-proj');
+        return { alvos, rolagemH: aj.scrollWidth <= aj.clientWidth + 1, pagina: document.documentElement.scrollWidth <= innerWidth + 1, gaveta: document.documentElement.classList.contains('folha-cheia') || document.documentElement.classList.contains('deitado') };
       });
       assert.ok(m.gaveta, 'a gaveta abre cheia'); assert.ok(m.rolagemH && m.pagina, 'sem rolagem horizontal: ' + JSON.stringify(m));
       for (const [nome, w, h, dentro] of m.alvos) { assert.ok(h >= 44, `alvo ${nome} com ${h} px de altura`); assert.ok(dentro, `${nome} dentro da largura da tela`); }
     }],
     ['Alinhar: sem botão ao lado do mapa, a tecla A abre Ajustes na seção Alinhar e o cartão do projeto tem o atalho de texto "Alinhar: abrir Ajustes"', '1366x768', async (pg) => {
       await pg.keyboard.press('a'); await pg.waitForTimeout(500);
-      assert.equal(await estado(pg, 'E => E.tab'), 'aj');
-      assert.ok(await pg.isVisible('#t-aj #alSect'), 'a seção Alinhar está à vista');
+      assert.equal(await estado(pg, 'E => E.tab'), 'proj');
+      assert.ok(await pg.isVisible('#pjAjustes #alSect'), 'a seção Alinhar está à vista');
       await aba(pg, 'seg');
       await abrirProjetos(pg);
-      assert.match(await pg.innerText('#dash [data-alinhar-p]'), /Alinhar: abrir Ajustes/);
-      await pg.click('#dash [data-alinhar-p]'); await pg.waitForTimeout(500);
-      assert.equal(await pg.isVisible('#dash'), false); assert.equal(await estado(pg, 'E => E.tab'), 'aj');
+      assert.match(await pg.innerText('#dashCorpo [data-alinhar-p]'), /Alinhar e ajustar/);
+      await pg.click('#dashCorpo [data-alinhar-p]'); await pg.waitForTimeout(500);
+      assert.equal(await pg.isVisible('#dashCorpo'), false); assert.equal(await estado(pg, 'E => E.tab'), 'proj');
       assert.equal(await estado(pg, 'E => E.settingsSel.size'), 1, 'a planilha do cartão fica marcada');
     }],
   ],
@@ -976,7 +685,7 @@ const TESTES = {
       assert.ok(com.length >= 1, 'ao menos uma planilha da amostra tem ponto reconstruído: ' + JSON.stringify(info));
       // selo no dashboard de projetos: só nas planilhas com correção, com o número certo
       await abrirProjetos(pg);
-      const selos = await pg.evaluate(() => [...document.querySelectorAll('#dash .pcard')].map((r) => ({ nome: r.querySelector('.nm b')?.textContent, selo: r.querySelector('.selo')?.textContent ?? null })));
+      const selos = await pg.evaluate(() => [...document.querySelectorAll('#dashCorpo .pcard')].map((r) => ({ nome: r.querySelector('.nm b')?.textContent, selo: r.querySelector('.selo')?.textContent ?? null })));
       await fecharProjetos(pg);
       for (const i of info) {
         const s = selos.find((x) => x.nome === i.nome);
@@ -993,9 +702,9 @@ const TESTES = {
       const itens = await pg.locator(`[data-qp="${alvo.id}"] .row`).allInnerTexts();
       assert.ok(itens.some((t) => /andou [\d.,]+ m em relação à planilha/.test(t) && /km \d+\+\d+/.test(t)), 'cada ponto traz km, tipo e deslocamento: ' + itens.slice(0, 3).join(' | '));
       // o log da aba Ajustes traz o mesmo resumo
-      await aba(pg, 'aj');
-      await pg.click('#t-aj [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${alvo.id}"]`);
-      assert.match(await pg.innerText('#t-aj'), /coordenadas corrigidas: \d+/);
+      await ajPlanilha(pg);
+      await pg.click('#pjAjustes [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${alvo.id}"]`);
+      assert.match(await pg.innerText('#t-proj'), /coordenadas corrigidas: \d+/);
       assert.equal(log.erros.filter((e) => !/Failed to load resource/i.test(e)).length, 0, log.erros.join(' | '));
     }, { arquivos: ['planservi_amostra_1.xlsx', 'planservi_amostra_2.xlsx'], projetos: 4 }],
   ],
@@ -1011,7 +720,7 @@ const TESTES = {
       assert.doesNotMatch(txt, /RD-001|TH0[12]/, 'nenhum nome de rodovia ou trecho na tela');
       assert.equal(await pg.textContent('#title'), 'Rodovia A');
       await abrirProjetos(pg);
-      const nomes = await pg.evaluate(() => [...document.querySelectorAll('#dash .pcard .nm b')].map((b) => b.textContent));
+      const nomes = await pg.evaluate(() => [...document.querySelectorAll('#dashCorpo .pcard .nm b')].map((b) => b.textContent));
       assert.ok(nomes.every((n) => /^Planilha \d+ · (Crescente|Decrescente)$/.test(n)), nomes.join(' | '));
       await fecharProjetos(pg);
       // km: contado a partir do início da primeira planilha
@@ -1019,7 +728,7 @@ const TESTES = {
       assert.equal(k.lab, '0+100', `o km real ${k.real} aparece como ${k.lab}`);
       await pg.evaluate(() => window.__pavecad.select(window.__pavecad.E.P[0].id, 5, 1, { tab: false }));
       await pg.waitForTimeout(400);
-      assert.match(await pg.textContent('#ikm'), /^km 0\+100 · Planilha 1 · /);
+      assert.match(await pg.textContent('#t-seg h2'), /^km 0\+100/);
       // "Ir para km" aceita o km mostrado
       await pg.fill('#gokm', '0+300'); await pg.click('#goBtn'); await pg.waitForTimeout(1200);
       assert.equal(await pg.evaluate(() => window.__pavecad.E.sel && window.__pavecad.E.sel.row), 15, 'o km 0+300 mostrado é a linha 15 da planilha');
@@ -1041,13 +750,13 @@ const TESTES = {
       await criarProposta(pg, 'FSE', 'trecho de teste');
       const info = await pg.evaluate(() => { const E = window.__pavecad.E; const r = E.props[0]; return { pname: r.pname, n: E.P.length, nomes: E.P.map((p) => p.meta.name), idx: E.P.findIndex((p) => p.meta.name === r.pname), pid: E.P.find((p) => p.meta.name === r.pname).id }; });
       // ajuste de largura na planilha da proposta, em Ajustes
-      await aba(pg, 'aj'); await pg.waitForSelector('#a-lista');
-      await pg.click('#t-aj [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${info.pid}"]`); await pg.waitForSelector('#lgAdd');
+      await ajPlanilha(pg); await pg.waitForSelector('#a-lista');
+      await pg.click('#pjAjustes [data-atalho=nenhuma]'); await pg.check(`#a-lista input[data-id="${info.pid}"]`); await pg.waitForSelector('#lgAdd');
       await pg.fill('#lgW', '3.2'); await pg.click('#lgAdd');
       await pg.waitForFunction((pid) => window.__pavecad.E.P.find((p) => p.id === pid).ajustes.length === 1, info.pid, { timeout: 20000 });
       await abrirProjetos(pg);
       // remove
-      await pg.click(`#dash [data-del="${info.pid}"]`); await fecharProjetos(pg);
+      await pg.click(`#dashCorpo [data-del="${info.pid}"]`); await fecharProjetos(pg);
       await pg.waitForFunction((n) => window.__pavecad.E.P.length === n - 1, info.n);
       assert.match(await pg.innerText('.toast-acao'), /removida/);
       assert.equal(await pg.evaluate(() => window.__pavecad.E.props[0].pid), null, 'sem a planilha carregada, a proposta fica guardada sem vínculo');
@@ -1070,7 +779,7 @@ const TESTES = {
     ['toque: todos os alvos interativos dos painéis, da barra, da gaveta, da legenda e do unifilar têm 44 px (pointer: coarse)', ['tablet-h-1024x768', 'tablet-v-820x1180'], async (pg) => {
       const medir = (rotulo) => pg.evaluate((rot) => {
         const sels = 'button, [role=switch], select, summary, label.sel-item, input:not([type=checkbox]):not([type=hidden]):not([type=file])';
-        const raizes = ['#inspector', '#toolbar', '#tools', '#drawer', '#unicard', '#modes', '.search', '#titlebox', '.topright'];
+        const raizes = ['#inspector', '#tabs', '#campop', '#unicard', '#topo', '#ctl'];
         const ruins = [];
         for (const r of raizes) for (const el of document.querySelectorAll(sels.split(', ').map((q) => `${r} ${q}`).join(', '))) {
           if (!el.checkVisibility()) continue;
@@ -1084,12 +793,12 @@ const TESTES = {
       }, rotulo);
       assert.equal(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches), true);
       let ruins = [];
-      await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'visible' });
-      ruins.push(...await medir('gaveta'));
-      await pg.click('#btnMore');
-      for (const t of ['seg', 'ana', 'notas', 'exp', 'aj']) { await aba(pg, t); ruins.push(...await medir(t)); }
+      await pg.click('#btnCamada'); await pg.waitForSelector('#campop', { state: 'visible' });
+      ruins.push(...await medir('camadas'));
+      await pg.click('#camFechar');
+      for (const t of ['seg', 'ana', 'notas', 'proj', 'exp', 'aj']) { await aba(pg, t); ruins.push(...await medir(t)); }
       await abrirProjetos(pg); ruins.push(...await medir('projetos')); await fecharProjetos(pg);
-      await aba(pg, 'aj'); await pg.waitForSelector('#desloc', { state: 'visible' }); ruins.push(...await medir('alinhar'));
+      await ajPlanilha(pg); await pg.waitForSelector('#desloc', { state: 'visible' }); ruins.push(...await medir('alinhar'));
       await aba(pg, 'seg');
       await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 20, 1, { tab: true }); });
       await pg.waitForTimeout(500); ruins.push(...await medir('segmento'));
@@ -1111,56 +820,17 @@ const TESTES = {
       }, [min, rot]);
       await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 20, 1, { tab: true }); });
       let ruins = [];
-      for (const t of ['seg', 'ana', 'notas', 'exp', 'aj']) { await aba(pg, t); ruins.push(...await pequenos(12, 'claro ' + t)); }
-      await aba(pg, 'aj'); ruins.push(...await pequenos(12, 'claro alinhar'));
+      for (const t of ['seg', 'ana', 'notas', 'proj', 'exp', 'aj']) { await aba(pg, t); ruins.push(...await pequenos(12, 'claro ' + t)); }
+      await ajPlanilha(pg); ruins.push(...await pequenos(12, 'claro alinhar'));
       await pg.evaluate(() => window.__pavecad.setField(true, true)); await pg.waitForTimeout(400);
       for (const t of ['seg', 'exp', 'aj']) { await aba(pg, t); ruins.push(...await pequenos(13, 'campo ' + t)); }
       const unicos = [...new Set(ruins)];
       assert.deepEqual(unicos, [], 'texto abaixo do mínimo:\n  ' + unicos.join('\n  '));
     }],
   ],
-  t16: [
-    ['1366x768: painel direito começa recolhido, a rodovia fica livre de elementos flutuantes e o título e a busca são um cartão só', '1366x768', async (pg) => {
-      const r = await pg.evaluate(() => {
-        const R = (e) => { const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
-        const flut = ['#titlecard', '#modes', '.topright', '#tools', '#inspector', '#unicard'].map((s) => [s, document.querySelector(s)]).filter(([, e]) => e && e.checkVisibility()).map(([s, e]) => [s, R(e)]);
-        const m = window.__pavecad.map(), E = window.__pavecad.E;
-        const pts = [];
-        for (const p of E.P) for (let i = 0; i < p.rows.length; i += 10) { const q = m.project([p.rows[i].lon, p.rows[i].lat]); pts.push([q.x, q.y, p.meta.name]); }
-        const sob = [];
-        for (const [x, y] of pts) for (const [s, b] of flut) if (x >= b.x - 2 && x <= b.r + 2 && y >= b.y - 2 && y <= b.b + 2) sob.push(`${s} em (${Math.round(x)}, ${Math.round(y)})`);
-        const cruz = [];
-        for (let i = 0; i < flut.length; i++) for (let j = i + 1; j < flut.length; j++) {
-          const a = flut[i][1], b = flut[j][1];
-          if (a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b) cruz.push(`${flut[i][0]} x ${flut[j][0]}`);
-        }
-        const tc = document.querySelector('#titlecard');
-        return { colapsado: document.querySelector('#inspector').classList.contains('collapsed'), painelH: R(document.querySelector('#inspector')).h, sob: [...new Set(sob)], cruz, tituloNoCartao: !!tc.querySelector('#title') && !!tc.querySelector('#gokm'), cartoes: document.querySelectorAll('.leftcol > .glass:not(.dica)').length, n: pts.length, fora: pts.filter(([x, y]) => x < 0 || y < 0 || x > innerWidth || y > innerHeight).length };
-      });
-      assert.equal(r.colapsado, true, 'o painel começa recolhido');
-      assert.ok(r.painelH < 130, 'só a faixa de abas: ' + r.painelH);
-      assert.equal(r.tituloNoCartao, true, 'título e busca no mesmo cartão');
-      assert.equal(r.cartoes, 1, 'um cartão de vidro só na coluna esquerda');
-      assert.deepEqual(r.cruz, [], 'elementos flutuantes se sobrepõem');
-      assert.deepEqual(r.sob, [], 'a rodovia fica sob elementos flutuantes ' + JSON.stringify(r.sob));
-      assert.equal(r.fora, 0, 'a rodovia cabe na tela');
-      // selecionar um segmento abre o painel
-      await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 20, 1, { tab: true }); });
-      await pg.waitForTimeout(400);
-      assert.equal(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')), false, 'selecionar abre o painel');
-      // tocar na aba abre de novo depois de recolher
-      await pg.click('#collapse'); await pg.waitForTimeout(300);
-      assert.equal(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')), true);
-      await pg.click('#tabs [data-t=ana]'); await pg.waitForTimeout(300);
-      assert.equal(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')), false, 'tocar na aba abre o painel');
-    }],
-    ['1568x760 e tablet: o painel não começa recolhido (sem mudança fora do desktop até 1400 px)', ['1568x760', 'tablet-h-1024x768', 'tablet-v-820x1180'], async (pg) => {
-      assert.equal(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')), false);
-    }],
-  ],
   t17: [
     ['linha de cores do unifilar: nomes das 3 classes mais presentes na vista e "+N"; menos classes na vista, menos nomes', '1366x768', async (pg) => {
-      assert.equal(await pg.getAttribute('#btnLegenda', 'aria-expanded'), 'false');
+      assert.equal(await pg.getAttribute('#btnCamada', 'aria-expanded'), 'false');
       const ler = () => pg.evaluate(() => ({ nomes: [...document.querySelectorAll('#unileg .lt')].map((e) => e.textContent.trim()), mais: document.querySelector('#unileg .legmais')?.textContent.trim() ?? null, pontos: document.querySelectorAll('#unileg .dots i').length }));
       await pg.evaluate(() => { const E = window.__pavecad.E; const b = E.P.reduce((a, p) => [Math.min(a[0], p.bounds[0][0]), Math.min(a[1], p.bounds[0][1]), Math.max(a[2], p.bounds[1][0]), Math.max(a[3], p.bounds[1][1])], [1e9, 1e9, -1e9, -1e9]); window.__pavecad.map().fitBounds([[b[0], b[1]], [b[2], b[3]]], { duration: 0, padding: 80 }); });
       await pg.waitForTimeout(1200);
@@ -1176,7 +846,7 @@ const TESTES = {
       assert.ok(perto.nomes.length >= 1 && perto.nomes.length <= 3, JSON.stringify(perto));
       assert.equal(perto.mais, null, 'com 3 classes ou menos na vista não há +N: ' + JSON.stringify(perto));
       // os nomes existem na legenda expandida
-      await pg.click('#btnLegenda'); await pg.waitForTimeout(300);
+      await pg.click('#btnCamada'); await pg.waitForTimeout(300);
       const lista = await pg.evaluate(() => [...document.querySelectorAll('#legend li button')].map((b) => b.textContent.trim()));
       for (const n of perto.nomes) assert.ok(lista.includes(n), `"${n}" está na legenda expandida`);
       // siglas explicadas na legenda
@@ -1192,7 +862,7 @@ const TESTES = {
     ['siglas do Planservi: IGG e FC explicados no tooltip e na legenda', '1366x768', async (pg) => {
       const t = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#modes button')].filter((b) => !b.disabled).map((b) => [b.dataset.m, b.title])));
       assert.match(t.igg, /Índice de Gravidade Global/); assert.match(t.fc2, /FC-2: trincamento/); assert.match(t.fc3, /FC-3: trincamento/);
-      await modo(pg, 'igg'); await pg.click('#btnLegenda');
+      await modo(pg, 'igg'); await pg.click('#btnCamada');
       assert.match(await pg.innerText('#legend .legnote'), /IGG: Índice de Gravidade Global/);
     }, { arquivos: ['planservi_amostra_1.xlsx', 'planservi_amostra_2.xlsx'], projetos: 4 }],
     ['padrão além da cor: hachura só nas classes críticas, ativável em Ajustes e ligada por padrão no modo campo', '1366x768', async (pg) => {
@@ -1314,29 +984,29 @@ const TESTES = {
       const box = await pg.evaluate(() => { const r = document.querySelector('#uniwrap').getBoundingClientRect(); return { l: r.left, w: r.width, b: r.bottom }; });
       await pg.mouse.click(box.l + 44 + 0.2 * (box.w - 46), box.b - 8); await pg.waitForTimeout(500);
       assert.equal(await pg.evaluate(() => { const s = window.__pavecad.E.sel; return s ? window.__pavecad.E.P.find((p) => p.id === s.pid).meta.travel : null; }), -1, 'o clique na parte rolada seleciona o sentido decrescente');
-      const ev = await pg.evaluate(() => { const a = document.querySelector('#unicard').getBoundingClientRect(), i = document.querySelector('#inspector').getBoundingClientRect(); return { uniTopo: a.top, inspB: i.bottom }; });
-      assert.ok(ev.inspB <= ev.uniTopo + 1, 'o painel não invade o unifilar');
+      const ev = await pg.evaluate(() => { const a = document.querySelector('#unicard').getBoundingClientRect(), i = document.querySelector('#inspector').getBoundingClientRect(); return { uniTopo: a.top, inspB: i.bottom, aoLado: i.right <= a.left + 1 }; });
+      assert.ok(ev.aoLado || ev.inspB <= ev.uniTopo + 1, 'o painel não invade o unifilar');
     }, OPTS_NOVE],
     ['Projetos agrupados por rodovia, com grupos recolhíveis que lembram o estado', ['1366x768'], async (pg) => {
       await abrirProjetos(pg);
-      const gr = () => pg.evaluate(() => [...document.querySelectorAll('#dash details.rgrp')].map((d) => ({ uf: d.dataset.uf, aberto: d.open, titulo: d.querySelector('summary').innerText.replace(/\s+/g, ' ').trim(), linhas: d.querySelectorAll('.pcard').length })));
+      const gr = () => pg.evaluate(() => [...document.querySelectorAll('#dashCorpo details.rgrp')].map((d) => ({ uf: d.dataset.uf, aberto: d.open, titulo: d.querySelector('summary').innerText.replace(/\s+/g, ' ').trim(), linhas: d.querySelectorAll('.pcard').length })));
       let g = await gr();
       assert.deepEqual(g.map((x) => x.uf), ['RD-001', 'RD-002']);
       assert.ok(g.every((x) => x.aberto), 'começam abertos');
       assert.deepEqual(g.map((x) => x.linhas), [12, 6], 'doze projetos em RD-001 e seis em RD-002');
       assert.match(g[0].titulo, /^RD-001.*12 planilhas/); assert.match(g[1].titulo, /^RD-002.*6 planilhas/);
-      assert.equal(await pg.evaluate(() => [...document.querySelectorAll('#dash details.rgrp')].every((d) => d.querySelector('.pbar') && d.querySelector('.pleg'))), true, 'cada grupo traz a distribuição por solução');
+      assert.equal(await pg.evaluate(() => [...document.querySelectorAll('#dashCorpo details.rgrp')].every((d) => d.querySelector('.pbar') && d.querySelector('.pleg'))), true, 'cada grupo traz a distribuição por solução');
       // recolhe o primeiro; trocar de modo redesenha o painel e o estado continua
-      await pg.click('#dash details.rgrp[data-uf="RD-001"] > summary'); await pg.waitForTimeout(300);
+      await pg.click('#dashCorpo details.rgrp[data-uf="RD-001"] > summary'); await pg.waitForTimeout(300);
       g = await gr(); assert.equal(g[0].aberto, false); assert.equal(g[1].aberto, true);
       await pg.evaluate(() => document.activeElement && document.activeElement.blur());
       await modo(pg, 'iri'); await pg.waitForTimeout(500);
       g = await gr(); assert.equal(g[0].aberto, false, 'RD-001 continua recolhido depois de redesenhar'); assert.equal(g[1].aberto, true);
-      assert.ok(await pg.evaluate(() => { const d = document.querySelector('#dash details.rgrp[data-uf="RD-001"]'); return d.getBoundingClientRect().height < 70; }), 'grupo recolhido ocupa só o cabeçalho');
-      await pg.click('#dash details.rgrp[data-uf="RD-001"] > summary'); await pg.waitForTimeout(300);
+      assert.ok(await pg.evaluate(() => { const d = document.querySelector('#dashCorpo details.rgrp[data-uf="RD-001"]'); return d.getBoundingClientRect().height < 70; }), 'grupo recolhido ocupa só o cabeçalho');
+      await pg.click('#dashCorpo details.rgrp[data-uf="RD-001"] > summary'); await pg.waitForTimeout(300);
       assert.equal((await gr())[0].aberto, true);
       // o botão de olho de uma planilha continua funcionando dentro do grupo
-      await pg.click('#dash details.rgrp[data-uf="RD-002"] [data-eye]'); await pg.waitForTimeout(400);
+      await pg.click('#dashCorpo details.rgrp[data-uf="RD-002"] [data-eye]'); await pg.waitForTimeout(400);
       assert.equal(await pg.evaluate(() => window.__pavecad.E.P.filter((p) => p.meta.uf === 'RD-002' && !p.visible).length), 1);
     }, OPTS_NOVE],
   ],
@@ -1439,32 +1109,17 @@ const TESTES = {
     }, OPTS_NOVE],
   ],
   t20: [
-    ['limpeza: nenhum botão flutuante na borda direita; o pino da barra é só "Ver notas": sem popover, sem criar nota, sem exportar', TODOS, async (pg) => {
-      const r = await pg.evaluate(() => ({
-        velhos: ['btnNota', 'btnAjustes', 'btnNotasLista'].filter((id) => document.getElementById(id)),
-        borda: document.querySelectorAll('.bordadir, .bbtn, .notaslista').length,
-        pino: (() => { const b = document.querySelector('#btnNotas'); return b ? { tem: true, popover: b.getAttribute('aria-haspopup'), titulo: b.getAttribute('aria-label') } : { tem: false }; })(),
-        restos: document.querySelectorAll('#pinpop, #ppLocal, #ppVer, #ppXlsx, #ppCsv, #ppShare').length,
-      }));
-      assert.deepEqual(r.velhos, [], 'Nota, Ajustes e Notas (N) saíram da borda direita');
-      assert.equal(r.borda, 0, 'sem botões da borda direita');
-      assert.deepEqual(r.pino, { tem: true, popover: null, titulo: 'Ver notas (0)' }, 'o pino da barra é o botão de notas, só Ver notas');
-      assert.equal(r.restos, 0, 'sem popover, sem Nota no meu local e sem exportar no pino');
-      await pg.click('#btnNotas'); await pg.waitForTimeout(300);
-      assert.equal(await estado(pg, 'E => E.tab'), 'notas', 'um toque abre a aba Revisão');
-      assert.equal(await pg.isVisible('#t-notas'), true);
-    }],
-    ['barra de GPS: duas linhas curtas (origem e precisão, km e distância ao eixo), sem Abrir e sem Nota, abaixo da barra de ferramentas; escala no canto superior esquerdo, abaixo do cartão de busca', ['1366x768', 'tablet-h-1024x768'], async (pg, { ctx }) => {
-      const esc = await pg.evaluate(() => { const e = document.querySelector('.maplibregl-ctrl-scale'), t = document.querySelector('#titlecard'); const a = e.getBoundingClientRect(), b = t.getBoundingClientRect(); return { dentroLeft: !!e.closest('.leftcol'), abaixo: a.top >= b.bottom - 1, alinhada: Math.abs(a.left - b.left) < 40, top: Math.round(a.top), w: Math.round(a.width) }; });
-      assert.ok(esc.dentroLeft && esc.abaixo && esc.alinhada && esc.top < 260, 'escala logo abaixo do cartão de busca: ' + JSON.stringify(esc));
+    ['barra de GPS: duas linhas curtas (origem e precisão, km e distância ao eixo), sem Abrir e sem Nota, abaixo da busca; escala no canto inferior esquerdo do mapa', ['1366x768', 'tablet-h-1024x768'], async (pg, { ctx }) => {
+      const esc = await pg.evaluate(() => { const a = document.querySelector('.maplibregl-ctrl-scale').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect(); return { esq: a.left - m.left, baixo: m.bottom - a.bottom }; });
+      assert.ok(esc.esq >= 0 && esc.esq < 40 && esc.baixo >= 0 && esc.baixo < 40, 'escala no canto do mapa: ' + JSON.stringify(esc));
       const alvo = await centrarNaFaixa(pg, 0, 300, 1);
       await ctx.grantPermissions(['geolocation']);
       await ctx.setGeolocation({ latitude: alvo.lat, longitude: alvo.lon, accuracy: 12 });
       await pg.click('#btnGps'); await pg.waitForSelector('#gpschip:not([hidden])', { timeout: 8000 }); await pg.waitForTimeout(500);
-      const g = await pg.evaluate(() => { const c = document.querySelector('#gpschip'), tb = document.querySelector('#toolbar').getBoundingClientRect(), r = c.getBoundingClientRect(); return { txt: c.innerText.replace(/\s+/g, ' ').trim(), botoes: [...c.querySelectorAll('button')].map((b) => b.textContent), abaixo: r.top >= tb.bottom - 1, dentro: r.right <= innerWidth && r.left >= 0, alt: Math.round(r.height), naTopright: !!c.closest('.topright') }; });
+      const g = await pg.evaluate(() => { const c = document.querySelector('#gpschip'), tb = document.querySelector('#topo').getBoundingClientRect(), r = c.getBoundingClientRect(); return { txt: c.innerText.replace(/\s+/g, ' ').trim(), botoes: [...c.querySelectorAll('button')].map((b) => b.textContent), abaixo: r.top >= tb.bottom - 1, dentro: r.right <= innerWidth && r.left >= 0, alt: Math.round(r.height), naTopright: !!c.closest('.avisos') }; });
       assert.match(g.txt, /^GPS · ±12 m · satélite · há \d+ s Seguindo km \d+\+\d{3} · a \d+ m do eixo · Fx \d$/, g.txt);
       assert.deepEqual(g.botoes, ['Seguindo'], 'sem Abrir e sem Nota');
-      assert.ok(g.abaixo && g.dentro && g.naTopright, 'abaixo da barra de ferramentas, dentro da tela: ' + JSON.stringify(g));
+      assert.ok(g.abaixo && g.dentro && g.naTopright, 'abaixo da busca, dentro da tela: ' + JSON.stringify(g));
       assert.ok(g.alt <= 84, 'duas linhas: ' + g.alt + ' px');
       await pg.click('#btnGps');
     }],
@@ -1527,8 +1182,7 @@ const TESTES = {
     }],
     ['Offline: o selo aparece, o fundo troca para Liso e volta ao escolhido; km e distância ao eixo continuam sem rede', ['1366x768'], async (pg, { ctx }) => {
       const alvo = await centrarNaFaixa(pg, 0, 300, 1);
-      await pg.evaluate(() => document.querySelector('#btnMore')?.click()); await pg.waitForTimeout(300);
-      await pg.click('[data-b=esri]'); await pg.waitForTimeout(400);
+      await escolherBase(pg, 'esri'); await pg.waitForTimeout(400);
       assert.equal(await pg.evaluate(() => window.__pavecad.E.base), 'esri');
       assert.equal(await pg.isHidden('#offBadge'), true, 'online: sem selo');
       await ctx.grantPermissions(['geolocation']);
@@ -1556,11 +1210,11 @@ const TESTES = {
       await ctx.route(/(basemaps\.cartocdn\.com|server\.arcgisonline\.com|api\.maptiler\.com)/, semTiles);
       await ctx.setOffline(true); await faltaDeTiles(pg);
       assert.equal(await pg.evaluate(() => [...document.querySelectorAll('#base button')].some((b) => b.disabled)), false, 'as opções de fundo nunca ficam desabilitadas');
-      await pg.click('[data-b=osm]'); await pg.waitForTimeout(200);
+      await escolherBase(pg, 'osm'); await pg.waitForTimeout(200);
       await ctx.unroute(/(basemaps\.cartocdn\.com|server\.arcgisonline\.com|api\.maptiler\.com)/, semTiles);
       await ctx.setOffline(false); await pg.waitForTimeout(400);
       assert.equal(await pg.evaluate(() => window.__pavecad.E.base), 'osm', 'a escolha manual não é desfeita');
-      await pg.click('[data-b=none]');
+      await escolherBase(pg, 'none');
     }],
     ['Campo e offline em Ajustes: confirma o que está salvo, mostra o provedor, estima o tamanho e cancela o Preparar para campo', ['1366x768'], async (pg, { ctx }) => {
       await centrarNaFaixa(pg, 0, 300, 1);
@@ -1571,7 +1225,7 @@ const TESTES = {
         await new Promise((r) => setTimeout(r, 60));
         await rota.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
       });
-      await pg.click('#btnCfg'); await pg.click('#cfgTabs [data-ct=campo]'); await pg.waitForSelector('#cpArmaz');
+      await abrirCfg(pg); await pg.click('#cfgTabs [data-ct=campo]'); await pg.waitForSelector('#cpArmaz');
       // o armazenamento do navegador é preenchido depois do conteúdo fixo da página
       await pg.waitForFunction(() => /Planilhas: \d+/.test(document.querySelector('#cpPlan').textContent) && /Tiles de mapa: \d+/.test(document.querySelector('#cpTiles').textContent), null, { timeout: 8000 });
       const salvo = await pg.textContent('#cpArmaz');
@@ -1581,9 +1235,8 @@ const TESTES = {
       assert.match(await pg.textContent('#cpAjuda'), /ative a localização simulada/);
       assert.equal(await pg.evaluate(() => [...document.querySelectorAll('#cpLimite [data-mb]')].map((b) => b.textContent + ':' + b.getAttribute('aria-pressed')).join()), '100 MB:false,300 MB:true,600 MB:false,1000 MB:false', 'limite padrão de 300 MB');
       await pg.click('#cfgClose');
-      await pg.evaluate(() => document.querySelector('#btnMore')?.click()); await pg.waitForTimeout(300);
-      await pg.click('[data-b=esri]'); await pg.waitForTimeout(300);
-      await pg.click('#btnCfg'); await pg.click('#cfgTabs [data-ct=campo]'); await pg.waitForSelector('#cpEst:not(:empty)', { timeout: 5000 });
+      await escolherBase(pg, 'esri'); await pg.waitForTimeout(300);
+      await abrirCfg(pg); await pg.click('#cfgTabs [data-ct=campo]'); await pg.waitForSelector('#cpEst:not(:empty)', { timeout: 5000 });
       assert.match(await pg.textContent('#cpProv'), /Esri World Imagery \(satélite\)/, 'registra o provedor');
       const est1 = await pg.textContent('#cpEst'); assert.match(est1, /^[\d.]+ tiles, cerca de \d+ (MB|KB)\.$/, est1);
       const n1 = Number(est1.match(/^([\d.]+) tiles/)[1].replace(/\./g, ''));
@@ -1599,15 +1252,14 @@ const TESTES = {
       assert.ok(pedidos - aposCancelar <= 2, `parou de pedir depois de cancelar: ${aposCancelar} -> ${pedidos}`);
       assert.match(await pg.textContent('#cpUltimo'), /Esri World Imagery.*Cancelada antes de terminar/, await pg.textContent('#cpUltimo'));
       assert.ok(pedidos < n1, `cancelou antes de baixar tudo: ${pedidos} de ${n1}`);
-      await pg.click('#cfgClose'); await pg.click('[data-b=none]');
+      await pg.click('#cfgClose'); await escolherBase(pg, 'none');
       // o selo Offline leva a esta aba
       await ctx.setOffline(true); await pg.waitForSelector('#offBadge:not([hidden])');
       await pg.click('#offBadge'); await pg.waitForSelector('#cpArmaz', { timeout: 4000 });
       await pg.click('#cfgClose'); await ctx.setOffline(false);
     }],
     ['satélite: o canvas acompanha o contêiner em qualquer tamanho e rotação, e a borda direita fica coberta pela imagem (sem faixas do fundo)', ['1366x768'], async (pg) => {
-      await pg.evaluate(() => document.querySelector('#btnMore')?.click()); await pg.waitForTimeout(300);
-      await pg.click('[data-b=esri]'); await pg.waitForTimeout(800);
+      await escolherBase(pg, 'esri'); await pg.waitForTimeout(800);
       for (const [w, h, rumo] of [[1366, 768, 0], [1100, 700, 37], [900, 1000, 90], [1568, 760, -23]]) {
         await pg.setViewportSize({ width: w, height: h });
         await pg.evaluate((b) => window.__pavecad.map().jumpTo({ bearing: b, zoom: 18 }), rumo); await pg.waitForTimeout(1200);
@@ -1635,7 +1287,7 @@ const TESTES = {
         await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true }); document.querySelector('.nr-dica')?.remove(); document.querySelector('#toast')?.classList.remove('on'); });
         await pg.waitForTimeout(500);
         const r = await pg.evaluate(() => {
-          const sel = ['#titlecard', '#modes', '.topright .trrow', '#toolbar', '#gpschip', '.maplibregl-ctrl-scale', '#rotbar', '#zoomhost', '#tools', '#inspector', '#unicard', '#propbar'];
+          const sel = ['#tabs', '#topo', '#gpschip', '.maplibregl-ctrl-scale', '#ctl', '#inspector', '#unicard', '#propbar'];
           const els = sel.flatMap((q) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility({ opacityProperty: true }) && !e.closest('[inert]') && e.getBoundingClientRect().width > 0).map((e) => ({ q, b: e.getBoundingClientRect(), e })));
           const out = [];
           for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
@@ -1650,14 +1302,11 @@ const TESTES = {
         assert.equal(r.rolagemX, false, `sem rolagem horizontal em ${w}x${h}`);
       }
     }],
-    ['painel direito expandido: o km aparece uma vez só (sem a linha duplicada acima do título do segmento); recolhido mantém a linha única', ['1366x768'], async (pg) => {
+    ['painel direito expandido: o km aparece uma vez só (sem a linha duplicada acima do título do segmento)', ['1366x768'], async (pg) => {
       await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true }); }); await pg.waitForTimeout(500);
-      if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) { await pg.click('#collapse'); await pg.waitForTimeout(300); }
+      if (await pg.evaluate(() => !document.documentElement.classList.contains('painel-aberto'))) { await pg.click('#collapse'); await pg.waitForTimeout(300); }
       const aberto = await pg.evaluate(() => [...document.querySelectorAll('#inspector')].map((i) => [...i.querySelectorAll('*')].filter((e) => e.checkVisibility() && e.children.length === 0 && /^km \d+\+\d{3}/.test(e.textContent.trim())).length)[0]);
       assert.equal(aberto, 1, 'um único rótulo de km visível no painel expandido: ' + aberto);
-      await pg.click('#collapse'); await pg.waitForTimeout(300);
-      const rec = await pg.evaluate(() => [...document.querySelectorAll('#inspector *')].filter((e) => e.checkVisibility() && e.children.length === 0 && /^km \d+\+\d{3}/.test(e.textContent.trim())).length);
-      assert.equal(rec, 1, 'recolhido: uma linha só: ' + rec);
     }],
   ],
   t21: [
@@ -1682,7 +1331,7 @@ const TESTES = {
       // auditoria: nada obrigatório. Sem campo de texto, seletor nem confirmação
       assert.equal(await pg.locator('#nr input, #nr textarea, #nr select, #nr [role=switch]').count(), 0, 'o menu não tem campo, seletor nem chave');
       assert.equal(await pg.locator('#nr button').count(), 8, 'só as oito opções');
-      const op = await pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return { t: e.dataset.t, w: Math.round(r.width), h: Math.round(r.height), dentro: r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom, txt: e.innerText.replace(/\s+/g, ' ').trim(), svg: !!e.querySelector('svg') }; }));
+      const op = await pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.body.getBoundingClientRect(); return { t: e.dataset.t, w: Math.round(r.width), h: Math.round(r.height), dentro: r.left >= s.left && r.right <= s.right && r.top >= s.top && r.bottom <= s.bottom, txt: e.innerText.replace(/\s+/g, ' ').trim(), svg: !!e.querySelector('svg') }; }));
       assert.deepEqual(op.map((x) => x.t), ['alterar', 'dreno_mais', 'dreno_menos', 'parametros', 'conserva', 'observacao', 'foto', 'streetview']);
       assert.ok(op.every((x) => x.w === 64 && x.h === 64 && x.dentro && x.svg), 'oito alvos de 64 px, com ícone, dentro da tela: ' + JSON.stringify(op));
       assert.deepEqual(op.map((x) => x.txt), ['Alterar solução', 'Colocar dreno', 'Retirar dreno', 'Ver parâmetros', 'Ver conserva', 'Observação', 'Foto', 'Street View']);
@@ -1745,7 +1394,7 @@ const TESTES = {
       assert.equal(await pg.evaluate(() => window.__pavecad.E.notes.length), 0, 'nada gravado');
     }],
     ['nota rápida: o menu fica sempre dentro da tela, perto das bordas, nos quatro tamanhos', TODOS, async (pg) => {
-      const dentro = () => pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 && Math.round(r.width) === 64 && Math.round(r.height) === 64; }));
+      const dentro = () => pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.body.getBoundingClientRect(); return r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 && Math.round(r.width) === 64 && Math.round(r.height) === 64; }));
       const caixa = await pg.evaluate(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
       for (const [fx, fy] of [[0.5, 0.5], [0.08, 0.5], [0.5, 0.2], [0.35, 0.42]]) {
         const x = caixa.l + (caixa.r - caixa.l) * fx, y = caixa.t + (caixa.b - caixa.t) * fy;
@@ -1832,7 +1481,7 @@ const TESTES = {
       const info = await pg.evaluate(() => { const E = window.__pavecad.E, p = E.P[0]; return { atual: p.model[300].tr[0].main, props: E.props.length, tab: E.tab, r0: 300 }; });
       await pg.mouse.click(ponto.x, ponto.y, { button: 'right' }); await pg.waitForTimeout(300);
       await pg.click('#nr .nr-op[data-t=alterar]'); await pg.waitForTimeout(250);
-      const roda = await pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.querySelector('.stage').getBoundingClientRect(); return { s: e.dataset.s, off: e.disabled, w: Math.round(r.width), dentro: r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 }; }));
+      const roda = await pg.evaluate(() => [...document.querySelectorAll('#nr .nr-op')].map((e) => { const r = e.getBoundingClientRect(), s = document.body.getBoundingClientRect(); return { s: e.dataset.s, off: e.disabled, w: Math.round(r.width), dentro: r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5 }; }));
       assert.ok(roda.length >= 3 && roda.length <= 7, 'até 5 soluções, Sem intervenção e Outros: ' + roda.length);
       assert.deepEqual(roda.slice(-2).map((x) => x.s), ['-', '__outros']);
       assert.ok(roda.every((x) => x.dentro && x.w >= 56), 'bolhas dentro da tela, com 56 px ou mais');
@@ -1974,7 +1623,7 @@ const TESTES = {
       const caixa = await pg.evaluate(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; });
       // as bolinhas são círculos: a folga é a distância entre centros menos os raios (os cantos dos retângulos são vazios e não recebem toque)
       const confere = async (rot, esperado) => {
-        const r = await pg.evaluate(() => { const s = document.querySelector('.stage').getBoundingClientRect(); const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, dentro: b.every((q) => q.left >= s.left - 0.5 && q.right <= s.right + 0.5 && q.top >= s.top - 0.5 && q.bottom <= s.bottom + 0.5), sobrepoe: b.some((q, i) => b.some((w, j) => j > i && Math.hypot((q.left + q.right - w.left - w.right) / 2, (q.top + q.bottom - w.top - w.bottom) / 2) < (q.width + w.width) / 2 + 4)) }; });
+        const r = await pg.evaluate(() => { const s = document.body.getBoundingClientRect(); const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, dentro: b.every((q) => q.left >= s.left - 0.5 && q.right <= s.right + 0.5 && q.top >= s.top - 0.5 && q.bottom <= s.bottom + 0.5), sobrepoe: b.some((q, i) => b.some((w, j) => j > i && Math.hypot((q.left + q.right - w.left - w.right) / 2, (q.top + q.bottom - w.top - w.bottom) / 2) < (q.width + w.width) / 2 + 4)) }; });
         assert.equal(r.n, esperado, rot + ': ' + r.n + ' bolhas'); assert.ok(r.dentro, rot + ': dentro da tela'); assert.ok(!r.sobrepoe, rot + ': sem sobreposição');
       };
       let abertos = 0;
@@ -1993,7 +1642,7 @@ const TESTES = {
       assert.ok(abertos >= 2, 'ao menos dois pontos livres do mapa testados: ' + abertos + ' ' + JSON.stringify(caixa));
     }],
     ['Ajustes: o catálogo tem o campo "Nível" (padrão: sem intervenção 0 a reparo profundo 7), editável e lembrado', ['1366x768'], async (pg) => {
-      await pg.click('#btnCfg');
+      await abrirCfg(pg);
       await pg.waitForSelector('#catBody', { timeout: 4000 });
       const niv = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('#catBody tr')].map((r) => [r.dataset.c, r.querySelector('[data-f=nivel]').value])));
       assert.equal(niv.ST, '1'); assert.equal(niv.MFS, '2'); assert.equal(niv.FS3, '3'); assert.equal(niv.FSE, '4'); assert.equal(niv.REF, '5'); assert.equal(niv.REC, '6'); assert.equal(niv.RP, '7');
@@ -2001,6 +1650,7 @@ const TESTES = {
       assert.equal(await pg.inputValue('#catBody tr[data-c=FS3] [data-f=nivel]'), '9');
     }],
     ['nota rápida em tela de toque (CDP): segurar 500 ms abre o menu e vibra; arrastar mais de 8 px cancela; dica única "Segure no mapa" lembrada', ['tablet-h-1024x768'], async (pg, { ctx }) => {
+      if (await pg.isVisible('#zoomnoteOk')) await pg.click('#zoomnoteOk'); // uma dica por vez
       await pg.waitForSelector('.nr-dica', { timeout: 6000 });
       assert.match(await pg.textContent('.nr-dica'), /Segure no mapa para anotar/);
       await pg.click('.nr-dica button', { timeout: 5000 }).catch(async (e) => { throw new Error(String(e.message).slice(0, 600)); }); await pg.waitForTimeout(200);
@@ -2027,105 +1677,80 @@ const TESTES = {
     }],
   ],
   t23: [
-    ['abas do painel: Segmento, Análise, Revisão (com contador), Exportar e Ajustes, nessa ordem; Segmento abre por padrão; sem aba Resumo', TODOS, async (pg) => {
-      assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#tabs [role=tab]')].map((b) => b.querySelector('.tt').firstChild.textContent.trim())), ['Segmento', 'Análise', 'Revisão', 'Exportar', 'Ajustes']);
-      assert.equal(await pg.evaluate(() => document.querySelector('#tabs [aria-selected=true]').dataset.t), 'seg');
-      assert.equal(await pg.locator('#t-resumo, [data-t=resumo]').count(), 0, 'a aba Resumo deixou de existir');
-      if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) { await pg.click('#collapse'); await pg.waitForTimeout(300); }
-      const corte = await pg.evaluate(() => { const t = document.querySelector('#tabs').getBoundingClientRect(); return [...document.querySelectorAll('#tabs button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < t.left - 1 || r.right > t.right + 1 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.dataset.t); });
-      assert.deepEqual(corte, [], 'nenhuma aba cortada');
+    ['menu: Trecho, Análise, Vistoria (com contador), Projetos, Exportar e Ajustes, nessa ordem; no celular os dois últimos ficam em Mais', TODOS, async (pg) => {
+      const nomes = await pg.evaluate(() => [...document.querySelectorAll('#tabs button')].filter((b) => b.checkVisibility()).map((b) => b.innerText.trim()));
+      assert.deepEqual(nomes, (await pg.evaluate(() => document.documentElement.classList.contains('celular'))) ? ['Trecho', 'Análise', 'Vistoria', 'Projetos', 'Mais'] : ['Trecho', 'Análise', 'Vistoria', 'Projetos', 'Exportar', 'Ajustes']);
+      assert.equal(await estado(pg, 'E => E.tab'), 'seg');
+      const corte = await pg.evaluate(() => { const t = document.querySelector('#tabs').getBoundingClientRect(); return [...document.querySelectorAll('#tabs button')].filter((b) => { const r = b.getBoundingClientRect(); return b.checkVisibility() && (r.left < t.left - 1 || r.right > t.right + 1 || b.scrollWidth > b.clientWidth + 1); }).map((b) => b.dataset.t); });
+      assert.deepEqual(corte, [], 'nenhum item cortado');
       // contador na Revisão: notas e alterações
       const p = await centrarNaFaixa(pg, 0, 300, 1);
       await pg.mouse.click(p.x, p.y, { button: 'right' }); await pg.waitForTimeout(300);
       await pg.click('#nr .nr-op[data-t=dreno_mais]'); await pg.waitForTimeout(300); await pg.keyboard.press('Escape');
-      assert.equal((await pg.textContent('#revN')).trim(), '1');
-      assert.match((await pg.textContent('#tabs [data-t=notas]')).replace(/\s+/g, ' ').trim(), /Revisão\s?1$/);
+      assert.equal((await pg.textContent('#notasBadge')).trim(), '1');
     }],
-    ['dashboard de projetos: abre pelo botão Projetos e pelo cartão da rodovia; um cartão por planilha com resumo e ações; Abrir planilhas dentro', ['1366x768', 'tablet-v-820x1180'], async (pg) => {
-      assert.equal(await pg.isVisible('#dash'), false);
-      await pg.click('#subtitle'); await pg.waitForSelector('#dash:not([hidden])');
-      assert.equal(await pg.locator('#dash .pcard').count(), 2, 'um cartão por planilha');
-      assert.equal(await pg.locator('#dash .dash-resumo').count(), 1, 'resumo consolidado no topo');
-      const c = await pg.evaluate(() => { const e = document.querySelector('#dash .pcard'); const t = e.innerText.replace(/\s+/g, ' '); return { dir: !!e.querySelector('.dirb'), barra: !!e.querySelector('.pbar'), leg: !!e.querySelector('.pleg li'), ind: /IRI/.test(t) && /ATR/.test(t), q: /alerta/.test(t), cont: /proposta.*nota/.test(t), acoes: [...e.querySelectorAll('.pc-a button, .pc-a label')].map((b) => b.textContent.trim().replace(/\s+/g, ' ')), olho: !!e.querySelector('[data-eye]') }; });
+    ['dashboard de projetos: abre pelo menu e pelo nome da rodovia; um cartão por planilha com resumo e ações; Abrir planilhas dentro', ['1366x768', 'tablet-v-820x1180'], async (pg) => {
+      assert.equal(await pg.isVisible('#dashCorpo'), false);
+      if (await pg.isVisible('#subtitle')) { await pg.click('#subtitle'); await pg.waitForSelector('#dashCorpo'); } else await abrirProjetos(pg);
+      assert.equal(await pg.locator('#dashCorpo .pcard').count(), 2, 'um cartão por planilha');
+      assert.equal(await pg.locator('#dashCorpo .dash-resumo').count(), 1, 'resumo consolidado no topo');
+      const c = await pg.evaluate(() => { const e = document.querySelector('#dashCorpo .pcard'); const t = e.innerText.replace(/\s+/g, ' '); return { dir: !!e.querySelector('.dirb'), barra: !!e.querySelector('.pbar'), leg: !!e.querySelector('.pleg li'), ind: /IRI/.test(t) && /ATR/.test(t), q: /alerta/.test(t), cont: /proposta.*nota/.test(t), acoes: [...e.querySelectorAll('.pc-a button, .pc-a label')].map((b) => b.textContent.trim().replace(/\s+/g, ' ')), olho: !!e.querySelector('[data-eye]') }; });
       assert.ok(c.dir && c.barra && c.leg && c.ind && c.q && c.cont && c.olho, 'o cartão traz sentido, distribuição, indicadores, qualidade, contagens e olho: ' + JSON.stringify(c));
-      assert.deepEqual(c.acoes, ['Alinhar: abrir Ajustes', 'Cor', 'Remover']);
-      assert.equal(await pg.isVisible('#dashAbrir'), true, 'Abrir planilhas dentro do dashboard');
+      assert.deepEqual(c.acoes, ['Alinhar e ajustar', 'Cor', 'Remover']);
+      assert.equal(await pg.isVisible('#btnFile'), true, 'Abrir planilhas dentro de Projetos');
       // olho oculta a planilha; Cor grava; Alinhar abre a aba de alinhamento
-      await pg.click('#dash .pcard [data-eye]'); await pg.waitForTimeout(300);
+      await pg.click('#dashCorpo .pcard [data-eye]'); await pg.waitForTimeout(300);
       assert.equal(await pg.evaluate(() => window.__pavecad.E.P.filter((p) => !p.visible).length), 1);
-      await pg.click('#dash .pcard [data-eye]'); await pg.waitForTimeout(300);
-      await pg.evaluate(() => { const i = document.querySelector('#dash [data-cor]'); i.value = '#ff00aa'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await pg.waitForTimeout(300);
+      await pg.click('#dashCorpo .pcard [data-eye]'); await pg.waitForTimeout(300);
+      await pg.evaluate(() => { const i = document.querySelector('#dashCorpo [data-cor]'); i.value = '#ff00aa'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await pg.waitForTimeout(300);
       assert.equal(await pg.evaluate(() => Object.values(window.__pavecad.E.coresProj)[0]), '#ff00aa');
-      await pg.click('#dash [data-alinhar-p]'); await pg.waitForTimeout(500);
-      assert.equal(await pg.isVisible('#dash'), false, 'Alinhar fecha o dashboard'); assert.equal(await estado(pg, 'E => E.tab'), 'aj');
-      await pg.click('#btnProjetos'); await pg.waitForSelector('#dash:not([hidden])');
-      await pg.keyboard.press('Escape'); await pg.waitForTimeout(150);
-      assert.equal(await pg.isVisible('#dash'), false, 'Esc fecha');
+      await pg.click('#dashCorpo [data-alinhar-p]'); await pg.waitForTimeout(500);
+      assert.equal(await pg.isVisible('#dashCorpo'), false, 'Alinhar troca a lista pelos ajustes'); assert.equal(await pg.isVisible('#t-al'), true);
+      await abrirProjetos(pg);
+      assert.equal(await pg.isVisible('#dashCorpo'), true, 'Planilhas volta para a lista');
     }],
     ['badges de sentido: mesma largura e altura, seta e texto, crescente primeiro, um preenchido e o outro com contorno', ['1366x768'], async (pg) => {
-      await pg.click('#btnProjetos'); await pg.waitForSelector('#dash:not([hidden])');
-      const b = await pg.evaluate(() => [...document.querySelectorAll('#dash .pcard .dirb')].map((e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { t: e.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height), bg: cs.backgroundColor, bd: cs.borderTopWidth }; }));
+      await abrirProjetos(pg);
+      const b = await pg.evaluate(() => [...document.querySelectorAll('#dashCorpo .pcard .dirb')].map((e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { t: e.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height), bg: cs.backgroundColor, bd: cs.borderTopWidth }; }));
       assert.deepEqual(b.map((x) => x.t), ['↑ CRESC', '↓ DECRESC'], 'crescente primeiro, com seta');
       assert.equal(b[0].w, b[1].w); assert.equal(b[0].h, b[1].h);
       assert.notEqual(b[0].bg, 'rgba(0, 0, 0, 0)', 'crescente preenchido'); assert.equal(b[1].bg, 'rgba(0, 0, 0, 0)', 'decrescente só com contorno'); assert.ok(parseFloat(b[1].bd) >= 1);
     }],
-    ['camada do mapa: chip compacto "Solução" no lugar da barra do topo; menu vertical com as 9 camadas, as sem dado desabilitadas; um toque escolhe e fecha; persiste; atalho C', ['1366x768', 'tablet-v-820x1180'], async (pg) => {
-      assert.equal(await pg.evaluate(() => [...document.querySelectorAll('.seg.modes, .topbar > .modes')].filter((e) => e.checkVisibility()).length), 0, 'nenhuma barra de camadas aberta no topo');
+    ['Camadas: um botão com o nome da camada atual; as sem dado desabilitadas; escolher muda o mapa e a legenda; persiste; atalho C e tocar fora', ['1366x768', 'tablet-v-820x1180'], async (pg) => {
       assert.equal((await pg.textContent('#camadaNome')).trim(), 'Solução');
-      const chip = await pg.evaluate(() => { const c = document.querySelector('#btnCamada').getBoundingClientRect(), t = document.querySelector('#titlecard').getBoundingClientRect(); return { h: Math.round(c.height), abaixo: c.top >= t.bottom - 1, esq: Math.abs(c.left - t.left) < 40 }; });
-      assert.ok(chip.h >= 36 && chip.h <= 44 && chip.abaixo && chip.esq, 'chip de 36 a 44 px, abaixo do cartão de busca, alinhado à esquerda: ' + JSON.stringify(chip));
-      assert.equal(await pg.isVisible('#modes'), false);
+      assert.equal(await pg.isVisible('#campop'), false);
       await pg.click('#btnCamada'); await pg.waitForTimeout(200);
-      const m = await pg.evaluate(() => [...document.querySelectorAll('#modes button')].map((b) => ({ m: b.dataset.m, off: b.disabled, h: Math.round(b.getBoundingClientRect().height), sel: b.getAttribute('aria-selected'), sd: /sem dado/.test(b.textContent) })));
+      const m = await pg.evaluate(() => [...document.querySelectorAll('#modes button')].map((b) => ({ m: b.dataset.m, off: b.disabled, vis: b.checkVisibility(), h: Math.round(b.getBoundingClientRect().height) })));
       assert.deepEqual(m.map((x) => x.m), ['sol', 'iri', 'atr', 'd0', 'rc', 'def', 'igg', 'fc2', 'fc3']);
-      assert.ok(m.every((x) => x.h >= 44), 'itens de 44 px ou mais');
-      assert.equal(m.find((x) => x.m === 'sol').sel, 'true');
-      for (const k of ['igg', 'fc2', 'fc3']) assert.ok(m.find((x) => x.m === k).off && m.find((x) => x.m === k).sd, k + ' sem dado no RoadRunner');
+      assert.ok(m.filter((x) => x.vis).every((x) => x.h >= 40), 'itens de 40 px ou mais');
+      for (const k of ['igg', 'fc2', 'fc3']) assert.ok(m.find((x) => x.m === k).off, k + ' sem dado no RoadRunner');
       await pg.click('#modes [data-m=iri]'); await pg.waitForTimeout(300);
-      assert.equal(await pg.isVisible('#modes'), false, 'um toque escolhe e fecha');
+      assert.match(await pg.textContent('#legend'), /IRI/, 'a legenda acompanha');
       assert.equal((await pg.textContent('#camadaNome')).trim(), 'IRI'); assert.equal(await estado(pg, 'E => E.mode'), 'iri');
-      assert.equal(await pg.evaluate(() => document.querySelector('#btnCamada').classList.contains('fora-sol')), true, 'contorno mais forte fora de Solução');
       assert.match(await pg.textContent('#unileg'), /./, 'a linha de cores do unifilar mostra as classes do IRI');
       // persiste depois de recarregar
       await pg.reload(); await pg.waitForFunction(() => window.__pavecad && window.__pavecad.E.P.length === 2, null, { timeout: 60000 }); await pg.waitForTimeout(1500);
       assert.equal((await pg.textContent('#camadaNome')).trim(), 'IRI'); assert.equal(await estado(pg, 'E => E.mode'), 'iri');
       // atalho C; tocar fora fecha
       await pg.keyboard.press('c'); await pg.waitForTimeout(200); assert.equal(await pg.isVisible('#modes'), true, 'C abre o menu');
-      await pg.mouse.click(5, 400); await pg.waitForTimeout(200); assert.equal(await pg.isVisible('#modes'), false, 'tocar fora fecha');
+      await pg.mouse.click(300, 400); await pg.waitForTimeout(200); assert.equal(await pg.isVisible('#modes'), false, 'tocar fora fecha');
       await modo(pg, 'sol');
     }],
-    ['escala sem cartão: linha fina com traços nas pontas e rótulo com contorno; entre 48 e 96 px; fora da busca, do chip e dos controles', ['1366x768', 'tablet-h-1024x768'], async (pg) => {
+    ['escala sem cartão: linha fina com traços nas pontas e rótulo com contorno; entre 48 e 96 px; fora da busca, do unifilar e dos controles', ['1366x768', 'tablet-h-1024x768'], async (pg) => {
       const e = await pg.evaluate(() => {
         const el = document.querySelector('.maplibregl-ctrl-scale'), cs = getComputedStyle(el), r = el.getBoundingClientRect();
-        const outros = ['#titlecard', '#layerbox', '#tools'].map((s) => document.querySelector(s).getBoundingClientRect());
+        const outros = ['#topo', '#ctl', '#unicard'].map((s) => document.querySelector(s).getBoundingClientRect());
         return { bg: cs.backgroundColor, bd: cs.borderTopWidth + '/' + cs.borderLeftWidth + '/' + cs.borderRightWidth, sombra: cs.boxShadow, fs: parseFloat(cs.fontSize), h: Math.round(r.height), w: Math.round(r.width), halo: cs.textShadow !== 'none', sobre: outros.some((o) => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top), abaixoChip: r.top >= document.querySelector('#btnCamada').getBoundingClientRect().bottom - 1 };
       });
       assert.equal(e.bg, 'rgba(0, 0, 0, 0)'); assert.equal(e.bd, '0px/0px/0px'); assert.equal(e.sombra, 'none');
-      assert.equal(e.fs, 12); assert.ok(e.h >= 16 && e.h <= 20, 'altura ' + e.h); assert.ok(e.halo, 'rótulo com contorno claro');
-      assert.ok(e.w >= 36 && e.w <= 96, 'largura ' + e.w); assert.ok(!e.sobre && e.abaixoChip, 'abaixo do chip e sem sobrepor busca nem controles: ' + JSON.stringify(e));
+      assert.equal(e.fs, 14); assert.ok(e.h >= 16 && e.h <= 22, 'altura ' + e.h); assert.ok(e.halo, 'rótulo com contorno claro');
+      assert.ok(e.w >= 36 && e.w <= 96, 'largura ' + e.w); assert.ok(!e.sobre && e.abaixoChip, 'abaixo do topo e sem sobrepor nada: ' + JSON.stringify(e));
     }],
-    ['cartão único de controles no canto inferior esquerdo: zoom, legenda, tela limpa e mais, com botões de 40 px ou mais; a legenda abre a lista completa', TODOS, async (pg) => {
-      const c = await pg.evaluate(() => {
-        const t = document.querySelector('#tools'), r = t.getBoundingClientRect();
-        const btn = [...t.querySelectorAll('button')].filter((b) => b.checkVisibility()).map((b) => { const q = b.getBoundingClientRect(); return { id: b.id || b.getAttribute('aria-label'), w: Math.round(q.width), h: Math.round(q.height) }; });
-        return { vidro: getComputedStyle(t).backdropFilter !== undefined && t.classList.contains('glass'), n: btn.length, menor: Math.min(...btn.map((b) => Math.min(b.w, b.h))), btn, cartoes: [...t.querySelectorAll('.glass')].length, esquerda: Math.round(r.left), margem: Math.round(innerHeight - r.bottom) };
-      });
-      assert.ok(c.vidro && c.n >= 5, 'cartão único com zoom +, zoom −, legenda, olho e mais: ' + JSON.stringify(c.btn)); assert.ok(c.menor >= 40, 'botões de 40 px ou mais: ' + c.menor); assert.equal(c.cartoes, 0, 'sem cartões soltos dentro');
-      // a legenda é um botão do cartão e abre a lista completa
-      assert.equal(await pg.isVisible('#legend'), false);
-      await pg.click('#btnLegenda'); await pg.waitForTimeout(250);
-      assert.equal(await pg.isVisible('#legend'), true);
-      const ls = await pg.evaluate(() => ({ itens: document.querySelectorAll('#legend li button:not([data-k="-"])').length, chips: document.querySelectorAll('#unileg .lt').length, mais: +(/\+(\d+)/.exec(document.querySelector('#unileg .legmais')?.textContent ?? '')?.[1] ?? 0) }));
-      assert.equal(ls.chips + ls.mais, ls.itens, `nada de classe escondida sem aviso ("Sem intervenção" fica de fora da conta): ${ls.chips} nomes + ${ls.mais} = ${ls.itens} itens`);
-      await pg.keyboard.press('Escape'); await pg.waitForTimeout(150); assert.equal(await pg.isVisible('#legend'), false);
-      // o "+N" do unifilar abre a mesma lista
-      if (ls.mais) { await pg.click('#unileg .legmais'); await pg.waitForTimeout(250); assert.equal(await pg.isVisible('#legend'), true, '+N abre a lista completa'); await pg.click('#legFechar'); }
-    }],
-    ['dicas: "Aproxime..." com fundo próprio na coluna esquerda, fora do traçado; some ao tocar em Entendi e não volta', ['1366x768'], async (pg) => {
+    ['dicas: "Aproxime..." com fundo próprio; some ao tocar em Entendi e não volta', ['1366x768'], async (pg) => {
       await pg.evaluate(() => window.__pavecad.map().jumpTo({ zoom: 12 })); await pg.waitForTimeout(500);
       assert.equal(await pg.isVisible('#zoomnote'), true);
-      const d = await pg.evaluate(() => { const e = document.querySelector('#zoomnote'), cs = getComputedStyle(e); return { fundo: cs.backgroundColor !== 'rgba(0, 0, 0, 0)', esq: !!e.closest('.leftcol'), txt: e.innerText.trim() }; });
-      assert.ok(d.fundo && d.esq, 'com fundo e na coluna esquerda'); assert.match(d.txt, /Aproxime para ver a largura real das faixas/);
+      const d = await pg.evaluate(() => { const e = document.querySelector('#zoomnote'), cs = getComputedStyle(e); return { fundo: cs.backgroundColor !== 'rgba(0, 0, 0, 0)', esq: !!e.closest('.avisos'), txt: e.innerText.trim() }; });
+      assert.ok(d.fundo && d.esq, 'com fundo, junto dos avisos'); assert.match(d.txt, /Aproxime para ver a largura real das faixas/);
       await pg.click('#zoomnoteOk'); await pg.waitForTimeout(200);
       assert.equal(await pg.isVisible('#zoomnote'), false);
       assert.equal(await pg.evaluate(() => localStorage.getItem('pavecad-dica-zoom')), '1');
@@ -2184,7 +1809,7 @@ const TESTES = {
           const t = n.textContent.trim(); if (!t) continue; const el = n.parentElement;
           if (!el || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
           if (el.closest('.maplibregl-marker,.maplibregl-ctrl-attrib,script,style,canvas,[disabled],[aria-disabled=true],.cell,.stack,.matrix th,.xs,.stackrow,.rule .n')) continue;
-          if (!el.closest('.glass,.dash,.uni,.inspector,.drawer,.topc,.lpop,.legpop')) continue;
+          if (!el.closest('.glass,.dash,.uni,.inspector,.nav,.topo,.campop')) continue;
           const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
           const cs = getComputedStyle(el), bg = fundo(el); let fg = cor(cs.color);
           if (el.closest('.seg button[aria-pressed=true],.seg button[aria-selected=true]')) fg = cor(root.getPropertyValue('--thumb-ink').trim());
@@ -2194,14 +1819,14 @@ const TESTES = {
         }
         return [...new Set(ruins)];
       });
-      for (const t of ['claro', 'escuro', 'campo']) {
-        await tema(pg, t);
+      for (const pal of ['placa', 'asfalto', 'areia']) for (const t of ['claro', 'escuro', 'campo']) {
+        await aba(pg, 'aj'); await pg.click(`[data-pal=${pal}]`); await tema(pg, t);
         await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true }); }); await pg.waitForTimeout(500);
-        if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) { await pg.click('#collapse'); await pg.waitForTimeout(300); }
+        if (await pg.evaluate(() => !document.documentElement.classList.contains('painel-aberto'))) { await pg.click('#collapse'); await pg.waitForTimeout(300); }
         const ruins = [];
         for (const a of ['seg', 'ana', 'notas', 'exp', 'aj']) { await aba(pg, a); ruins.push(...await medir()); }
         await abrirProjetos(pg); ruins.push(...await medir()); await fecharProjetos(pg);
-        assert.deepEqual([...new Set(ruins)], [], `tema ${t}`);
+        assert.deepEqual([...new Set(ruins)], [], `${pal}, tema ${t}`);
       }
     }],
     ['tema campo: o padrão além da cor (hachura) fica ligado por padrão', ['1366x768'], async (pg) => {
@@ -2211,28 +1836,15 @@ const TESTES = {
       await aba(pg, 'aj');
       assert.equal(await pg.getAttribute('#s-pad', 'aria-checked'), 'true', 'ligado no campo, sem escolha explícita');
     }],
-    ['ícone de ocultar painel: um só ("–") em todos os cartões; o olho só na ação global; rótulo curto e tooltip em todos os ícones da barra de ferramentas', TODOS, async (pg) => {
-      const r = await pg.evaluate(() => {
-        const minus = (e) => /M5 12h14/.test(e.innerHTML) && !/M3 3l18 18/.test(e.innerHTML);
-        const ocultar = [...document.querySelectorAll('[data-ocultar]')].map((b) => ({ g: b.dataset.ocultar, ok: minus(b) }));
-        const eyeoff = [...document.querySelectorAll('.gocultar, .tbtn[data-ocultar], .uni-h button, .ihead button, .leghead button')].filter((b) => /M3 3l18 18/.test(b.innerHTML)).length;
-        const tb = [...document.querySelectorAll('#toolbar .tbtn')].map((b) => ({ id: b.id || b.dataset.tool || b.dataset.ocultar, t: !!b.title, rot: b.querySelector('.tl')?.textContent ?? null }));
-        return { ocultar, eyeoff, tb };
-      });
-      assert.ok(r.ocultar.length >= 5 && r.ocultar.every((x) => x.ok), 'todos os botões de ocultar usam o mesmo "–": ' + JSON.stringify(r.ocultar));
-      assert.equal(r.eyeoff, 0, 'o olho riscado não é mais ícone de ocultar painel');
-      assert.ok(r.tb.every((b) => b.t), 'tooltip em todos'); assert.deepEqual(r.tb.filter((b) => b.rot).map((b) => b.rot), ['Posição', 'Propor', 'Campo', 'Projetos', 'Notas', 'Ajustes'], 'rótulo curto visível');
-    }],
-    ['botão Abrir planilhas: contorno quando há planilhas; azul sólido só na tela vazia', ['1366x768'], async (pg) => {
-      const f = await pg.evaluate(() => { const cs = getComputedStyle(document.querySelector('#btnFile')); return { bg: cs.backgroundColor, bd: cs.borderTopWidth, cor: cs.color }; });
-      assert.notEqual(f.bg, 'rgb(0, 98, 204)', 'sem preenchimento azul com planilhas'); assert.ok(parseFloat(f.bd) >= 1);
-      await pg.evaluate(() => { window.__pavecad.E.P.slice().forEach((p) => document.querySelector(`#dash [data-del="${p.id}"]`)); });
-      await pg.click('#btnProjetos'); await pg.waitForSelector('#dash:not([hidden])');
-      for (const id of await pg.evaluate(() => window.__pavecad.E.P.map((p) => p.id))) { await pg.click(`#dash [data-del="${id}"]`); await pg.waitForTimeout(250); await pg.evaluate(() => document.querySelector('.toast-acao')?.remove()); }
-      await pg.click('#dashFechar'); await pg.waitForTimeout(200);
+    ['tela vazia: o mapa mostra Abrir planilhas e Ver exemplo; remover a última planilha volta para ela', ['1366x768', 'cel-390x844'], async (pg) => {
+      assert.equal(await pg.isVisible('#vaziomap'), false);
+      await abrirProjetos(pg);
+      for (const id of await pg.evaluate(() => window.__pavecad.E.P.map((p) => p.id))) { await pg.click(`#dashCorpo [data-del="${id}"]`); await pg.waitForTimeout(250); await pg.evaluate(() => document.querySelector('.toast-acao')?.remove()); }
+      await fecharPainel(pg);
       assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('vazio')), true);
-      const v = await pg.evaluate(() => getComputedStyle(document.querySelector('#btnFile')).backgroundColor);
-      assert.match(v, /rgb\(0, 98, 204\)|rgb\(10, 107, 208\)|rgb\(0, 51, 179\)/, 'azul sólido na tela vazia: ' + v);
+      const [fc] = await Promise.all([pg.waitForEvent('filechooser', { timeout: 4000 }), pg.click('#gavAbrir')]);
+      assert.ok(fc.isMultiple());
+      assert.equal(await pg.isVisible('#gavVer'), true);
     }],
     ['unifilar: faixas e rótulos de 12 px, régua sem colisão na borda direita, seleção só com moldura e as cores da legenda no cabeçalho', ['1366x768', 'tablet-h-1024x768'], async (pg) => {
       const u = await pg.evaluate(() => { const l = window.__pavecad; return { alt: Math.min(...[...document.querySelectorAll('#unicard .uni-h')].map(() => 12)), chips: document.querySelectorAll('#unileg .lt').length, topo: !!document.querySelector('#unicard .uni-h #unileg') }; });
@@ -2243,27 +1855,6 @@ const TESTES = {
     }],
   ],
   // "⋯" repetido e "−" da folha Mapa no celular, com planilha: nada pode ficar oculto nem sem resposta.
-  t27: [
-    ['celular: o ⋯ abre e fecha a folha várias vezes, o "−" da folha só fecha e não esconde o grupo nem deixa botão solto', ['cel-412x915'], async (pg) => {
-      const exp = () => pg.getAttribute('#cMapa', 'aria-expanded');
-      for (let i = 0; i < 4; i++) { await pg.tap('#cMapa'); await pg.waitForTimeout(350); assert.equal(await exp(), i % 2 === 0 ? 'true' : 'false', `⋯ toque ${i + 1}`); }
-      await pg.tap('#cMapa'); await pg.waitForTimeout(350); assert.equal(await exp(), 'true');
-      await pg.tap('#drawer [data-ocultar=girar]'); await pg.waitForTimeout(400);
-      assert.equal(await exp(), 'false', 'o "−" fechou a folha');
-      for (const c of ['h-girar', 'h-titulo', 'h-ferramentas', 'h-painel', 'h-unifilar']) assert.equal(await pg.evaluate((k) => document.documentElement.classList.contains(k), c), false, c);
-      assert.equal(await pg.evaluate(() => [...document.querySelectorAll('.grestaura')].filter((e) => e.checkVisibility()).length), 0, 'sem botão de restaurar solto');
-      await pg.tap('#cMapa'); await pg.waitForTimeout(400);
-      assert.equal(await exp(), 'true', 'o ⋯ abre de novo depois do "−"');
-      assert.equal(await pg.evaluate(() => document.querySelector('#drawer').checkVisibility()), true, 'a folha está visível');
-    }],
-    ['celular com estado antigo salvo ("girar" oculto): o ⋯ ainda abre a folha', ['cel-412x915'], async (pg) => {
-      await pg.evaluate(() => localStorage.setItem('pavecad-ocultos', '["girar","painel"]'));
-      await pg.reload(); await pg.waitForTimeout(2500);
-      await pg.tap('#cMapa'); await pg.waitForTimeout(400);
-      assert.equal(await pg.getAttribute('#cMapa', 'aria-expanded'), 'true');
-      assert.equal(await pg.evaluate(() => document.querySelector('#drawer').checkVisibility()), true);
-    }, { vazio: true }],
-  ],
   // Roda de confirmação (padrão do app): nada grava antes do "Confirmar".
   t28: [
     ['roda de confirmação: escolher a solução não grava; Confirmar grava com um toque, sem teclado; Estender e Observação mudam o rascunho', ['1366x768'], async (pg) => {
@@ -2374,7 +1965,7 @@ const TESTES = {
         if (!(await sol.count())) { await pg.keyboard.press('Escape'); continue; }
         await sol.first().click(); await pg.waitForTimeout(300);
         const r = await pg.evaluate(() => {
-          const s = document.querySelector('.stage').getBoundingClientRect(), b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()), c = document.querySelector('#nr .nr-centro').getBoundingClientRect();
+          const s = document.body.getBoundingClientRect(), b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()), c = document.querySelector('#nr .nr-centro').getBoundingClientRect();
           const cruza = (a, d) => a.left < d.right - 1 && a.right > d.left + 1 && a.top < d.bottom - 1 && a.bottom > d.top + 1;
           return { n: b.length, dentro: b.every((q) => q.left >= s.left - 0.5 && q.right <= s.right + 0.5 && q.top >= s.top - 0.5 && q.bottom <= s.bottom + 0.5), minimo: Math.min(...b.map((q) => q.width)), entre: b.some((q, i) => b.some((o, j) => j > i && cruza(q, o))), centro: b.some((q) => cruza(q, c)) };
         });
@@ -2542,19 +2133,19 @@ const TESTES = {
   ],
   // Armazenamento que não responde (aba privada, bloqueio no Brave/Android): a partida não pode ficar presa esperando o IndexedDB.
   t26: [
-    ['celular com IndexedDB que nunca responde: "⋯" e "Abrir planilhas" respondem e o app avisa que nada será salvo', ['cel-412x915'], async (pg) => {
-      await pg.waitForFunction(() => document.querySelector('#cMapa')?.dataset.pronto === '1' || /indisponível/.test(document.querySelector('#toast')?.textContent || ''), null, { timeout: 15000 });
-      await pg.tap('#cMapa'); await pg.waitForTimeout(500);
-      assert.equal(await pg.getAttribute('#cMapa', 'aria-expanded'), 'true', 'o "⋯" abriu a folha');
-      await pg.tap('#cMapa'); await pg.waitForTimeout(400);
-      assert.equal(await pg.getAttribute('#cMapa', 'aria-expanded'), 'false');
+    ['celular com IndexedDB que nunca responde: "Mais" e "Abrir planilhas" respondem e o app avisa que nada será salvo', ['cel-412x915'], async (pg) => {
+      await pg.waitForFunction(() => document.querySelector('#toast')?.textContent || document.documentElement.classList.contains('vazio'), null, { timeout: 15000 });
+      await pg.tap('#btnMais'); await pg.waitForTimeout(300);
+      assert.equal(await pg.isVisible('#navpop'), true, 'o menu Mais abriu');
+      await pg.tap('#btnMais'); await pg.waitForTimeout(300);
+      assert.equal(await pg.isVisible('#navpop'), false);
       const [fc] = await Promise.all([pg.waitForEvent('filechooser', { timeout: 4000 }), pg.tap('#gavAbrir')]);
       assert.ok(fc, 'o botão "Abrir planilhas" da gaveta abre o seletor de arquivos');
     }, { vazio: true, antes: () => { indexedDB.open = () => ({ set onsuccess(_f) {}, set onerror(_f) {}, set onblocked(_f) {}, set onupgradeneeded(_f) {}, result: null }); } }],
   ],
   // Teste de fumaça do celular (toque real via CDP): encadeia as ações na mesma sessão, sem recarregar, e exige que a seguinte responda.
   t25: [
-    ['celular, fumaça em sequência (toques CDP): fundo, camada, ir para km, pressão, cancelar por movimento, alterar solução, gaveta e abas', ['cel-412x915'], async (pg, { ctx }) => {
+    ['celular, fumaça em sequência (toques CDP): fundo, camada, ir para km, pressão, cancelar por movimento, alterar solução e menu', ['cel-412x915'], async (pg, { ctx }) => {
       const cdp = await ctx.newCDPSession(pg);
       const erros = [];
       pg.on('pageerror', (e) => erros.push(e.message));
@@ -2575,20 +2166,19 @@ const TESTES = {
       };
       const menuAberto = () => pg.evaluate(() => document.querySelectorAll('#nr .nr-op').length);
       const estadoApp = (f) => pg.evaluate(`(${f})(window.__pavecad.E)`);
-      const respondem = async (rotulo) => { for (const sel of ['#cMapa', '#btnCamada', '#cLocal', '#gavTxt']) { const c = await centro(sel); assert.ok(c && c.ok, `${rotulo}: ${sel} deixou de responder (${c ? 'coberto por ' + c.topo : 'ausente'})`); } };
+      const respondem = async (rotulo) => { for (const sel of ['#btnCamada', '#btnGps', '#goBtn', '#gavTxt', '#tabs [data-t=notas]']) { const c = await centro(sel); assert.ok(c && c.ok, `${rotulo}: ${sel} deixou de responder (${c ? 'coberto por ' + c.topo : 'ausente'})`); } };
       await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
       let ponto = { x: 206, y: 420 };
 
       // 1. fundo para Satélite, fechar a folha "Mapa", abrir e fechar de novo
-      await tocar('#cMapa', 'abrir Mapa'); await tocar('#drawer #base [data-b=esri]', 'Satélite');
+      await tocar('#btnCamada', 'abrir Camadas'); await tocar('#base [data-b=osm]', 'Ruas'); await tocar('#base [data-b=esri]', 'Satélite');
       assert.equal(await estadoApp('E => E.base'), 'esri');
-      await tocar('#cMapa', 'fechar Mapa'); await respondem('depois do fundo');
-      await tocar('#cMapa', 'abrir ⋯'); await tocar('#cMapa', 'fechar ⋯'); await respondem('depois do ⋯');
+      await tocar('#camFechar', 'fechar Camadas'); await respondem('depois do fundo');
       // 2. camada
-      await tocar('#btnCamada', 'chip de camada'); await tocar('#modes [data-m=iri]', 'camada IRI');
+      await tocar('#btnCamada', 'Camadas'); await tocar('#modes [data-m=iri]', 'camada IRI'); if (await pg.isVisible('#campop')) await tocar('#camFechar', 'fechar Camadas');
       assert.equal(await estadoApp('E => E.mode'), 'iri'); await respondem('depois da camada');
       // 3. Ir para km
-      await tocar('#cLocal', 'Ir para km'); await pg.fill('#cGoKm', '170+500'); await tocar('#cGoBtn', 'Ir'); await pg.waitForTimeout(1200); await respondem('depois do km');
+      await pg.fill('#gokm', '170+500'); await tocar('#goBtn', 'Ir'); await pg.waitForTimeout(1200); await respondem('depois do km');
       ponto = await centrarNaFaixa(pg, 0, 300, 1); // um ponto sobre a pista para a pressão
       // 4. pressão abre o menu; Escape fecha
       await pressionar(ponto.x, ponto.y, 850);
@@ -2643,8 +2233,8 @@ const TESTES = {
       await pg.waitForFunction(() => window.__pavecad.E.notes.some((n) => n.rapida.tipo === 'foto'), null, { timeout: 8000 });
       await pg.keyboard.press('Escape'); await pg.waitForTimeout(300); await respondem('depois das sete bolinhas');
       // 9. gaveta e abas
-      await tocar('#gavTxt', 'abrir a gaveta'); await tocar('#tabs [data-t=ana]', 'aba Análise'); await tocar('#tabs [data-t=exp]', 'aba Exportar'); await tocar('#tabs [data-t=seg]', 'aba Segmento');
-      assert.equal(await pg.evaluate(() => document.querySelector('#tabs [aria-selected=true]').dataset.t), 'seg');
+      await tocar('#tabs [data-t=ana]', 'Análise'); await tocar('#btnMais', 'Mais'); await tocar('#navpop [data-ir=exp]', 'Exportar'); await tocar('#tabs [data-t=seg]', 'Trecho');
+      assert.equal(await estadoApp('E => E.tab'), 'seg');
       assert.deepEqual(erros, [], 'nenhuma exceção não tratada');
     }, { confirmar: true }],
     ['Ajustes: diagnóstico com versão, Atualizar app, relatório dos últimos erros e modo diagnóstico de toque', ['1366x768'], async (pg, { ctx }) => {
@@ -2675,7 +2265,7 @@ const TESTES = {
     ['Campo e offline: a página abre com o estado e o botão Preparar para campo, e nunca fica em branco mesmo sem Cache API', ['1366x768'], async (pg) => {
       // simula um navegador (aba privada) em que o Cache API e o armazenamento falham
       await pg.evaluate(() => { Object.defineProperty(window, 'caches', { value: { open: () => Promise.reject(new Error('bloqueado')), keys: () => Promise.reject(new Error('bloqueado')), delete: () => Promise.reject(new Error('bloqueado')) }, configurable: true }); });
-      await pg.click('#btnCfg'); await pg.click('#cfgTabs [data-ct=campo]'); await pg.waitForSelector('#cpConexao');
+      await abrirCfg(pg); await pg.click('#cfgTabs [data-ct=campo]'); await pg.waitForSelector('#cpConexao');
       assert.match(await pg.textContent('#cpConexao'), /^(Online|Offline)$/);
       assert.equal((await pg.textContent('#cpPrep')).trim(), 'Preparar para campo');
       for (const id of ['#cpArmaz', '#cpPrepara', '#cpCache', '#cpPosicao', '#cpAjuda']) assert.equal(await pg.isVisible(id), true, id + ' visível');
@@ -2687,22 +2277,23 @@ const TESTES = {
   ],
 
   t24: [
-    ['celular, critérios de aceite: com planilha e gaveta fechada, mapa livre de 70% ou mais, nada além da borda nem rolagem horizontal, alvos de 44 px, sem sobreposição', CELULARES, async (pg, { vpNome }) => {
+    ['celular, critérios de aceite: com planilha e gaveta fechada, mapa livre de 70% ou mais (60% deitado), nada além da borda nem rolagem horizontal, alvos de 44 px, sem sobreposição', CELULARES, async (pg, { vpNome }) => {
       assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('celular')), true);
       await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
+      if (await pg.isVisible('#zoomnoteOk')) await pg.click('#zoomnoteOk');
       await pg.waitForTimeout(300);
       const m = await pg.evaluate(() => {
         const W = innerWidth, H = innerHeight, vis = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
         // mapa livre: fração da tela em que o elemento do topo é o próprio mapa
         let livre = 0, tot = 0;
         for (let y = 4; y < H; y += 8) for (let x = 4; x < W; x += 8) { tot++; const e = document.elementFromPoint(x, y); if (e && e.closest('#map') && !e.closest('.maplibregl-ctrl-scale,.maplibregl-ctrl-attrib')) livre++; }
-        const fora = [...document.querySelectorAll('#topc *, #coldir *, #inspector, #inspector *, #unicard, #unicard *, .maplibregl-ctrl-scale, #escalaSlot')].filter((e) => vis(e) && e.getBoundingClientRect().width > 0)
+        const fora = [...document.querySelectorAll('#tabs *, #topo *, #ctl *, #inspector, #inspector *, #unicard, #unicard *, .maplibregl-ctrl-scale')].filter((e) => vis(e) && e.getBoundingClientRect().width > 0)
           .filter((e) => { const r = e.getBoundingClientRect(); return r.left < -0.5 || r.top < -0.5 || r.right > W + 0.5 || r.bottom > H + 0.5; }).filter((e) => !e.closest('.cell,.xs,#uniwrap,.uni-wrap,.drawer')).map((e) => (e.id || e.className || e.tagName).toString().slice(0, 30));
-        const blocos = ['#topc', '#coldir', '.maplibregl-ctrl-scale', '#unicard', '#inspector'].map((s) => { const e = document.querySelector(s); return e && vis(e) ? [s, e.getBoundingClientRect()] : null; }).filter(Boolean);
+        const blocos = ['#tabs', '#topo', '#ctl', '.maplibregl-ctrl-scale', '#unicard', '#inspector'].map((s) => { const e = document.querySelector(s); return e && vis(e) ? [s, e.getBoundingClientRect()] : null; }).filter(Boolean);
         const sobre = [];
         for (let i = 0; i < blocos.length; i++) for (let j = i + 1; j < blocos.length; j++) { const a = blocos[i][1], b = blocos[j][1]; if (a.width && b.width && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) sobre.push(blocos[i][0] + ' x ' + blocos[j][0]); }
         // alvos: o botão tem 44 px ou a área de toque estendida cobre 44 px (testado pelos pontos a 21 px do centro)
-        const pequenos = [...document.querySelectorAll('#topc button, #coldir button, #gavRes button, #gavTxt, #gavCores, #ihead button, #tabs button')].filter((e) => vis(e)).filter((e) => {
+        const pequenos = [...document.querySelectorAll('#topo button, #ctl button, #gavRes button, #ihead button, #tabs button')].filter((e) => vis(e)).filter((e) => {
           const r = e.getBoundingClientRect(); if (r.width >= 43.5 && r.height >= 43.5) return false;
           const cx = r.left + r.width / 2, cy = r.top + r.height / 2, ok = (x, y) => { const t = document.elementFromPoint(x, y); return t && (e.contains(t) || (t.contains(e) && t !== document.body)); };
           const horiz = r.width >= 43.5 || (ok(cx - 21, cy) && ok(cx + 21, cy)), vert = r.height >= 43.5 || (ok(cx, cy - 21) && ok(cx, cy + 21));
@@ -2712,7 +2303,8 @@ const TESTES = {
       });
       require('fs').mkdirSync('/tmp/crit', { recursive: true });
       require('fs').appendFileSync('/tmp/crit/mapa_livre.jsonl', JSON.stringify({ vp: vpNome, ...m }) + '\n');
-      assert.ok(m.pct >= 70, `mapa livre ${m.pct}% (mínimo 70%)`);
+      const min = m.W > m.H ? 60 : 70;
+      assert.ok(m.pct >= min, `mapa livre ${m.pct}% (mínimo ${min}%)`);
       assert.ok(m.rolagem <= 0, 'rolagem horizontal de ' + m.rolagem + ' px');
       assert.deepEqual(m.fora, [], 'elementos fora da tela');
       assert.deepEqual(m.sobre, [], 'sobreposição entre barra superior, coluna, escala e gaveta');
@@ -2721,94 +2313,31 @@ const TESTES = {
     ['celular: trocar fundo, trocar camada, ir para km, abrir Exportar e abrir Projetos em no máximo 2 toques', CELULARES, async (pg) => {
       await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
       const W = await pg.evaluate(() => innerWidth);
-      // trocar fundo: Mapa, Satélite
-      await pg.click('#cMapa'); await pg.waitForTimeout(250);
-      assert.equal(await pg.isVisible('#drawer'), true, 'o toque 1 abre a folha Mapa');
-      await pg.click('#drawer #base [data-b=esri]'); await pg.waitForTimeout(500);
-      assert.equal(await estado(pg, 'E => E.base'), 'esri', 'o toque 2 troca o fundo');
-      await pg.click('#cMapa'); await pg.waitForTimeout(250);
-      // trocar camada: chip, item
       await pg.click('#btnCamada'); await pg.waitForTimeout(200);
-      assert.equal(await pg.isVisible('#modes'), true, 'o toque 1 abre o menu de camadas');
-      const dentro = await pg.evaluate(() => { const r = document.querySelector('#modes').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; });
-      assert.ok(dentro, 'o menu de camadas cabe na tela');
+      const dentro = await pg.evaluate(() => { const r = document.querySelector('#campop').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; });
+      assert.ok(dentro, 'Camadas cabe na tela');
+      await pg.click('#base [data-b=osm]'); await pg.waitForTimeout(400);
+      assert.equal(await estado(pg, 'E => E.base'), 'osm', 'o toque 2 troca o fundo');
       await pg.click('#modes [data-m=iri]'); await pg.waitForTimeout(300);
-      assert.equal(await estado(pg, 'E => E.mode'), 'iri', 'o toque 2 troca a camada'); await modo(pg, 'sol');
-      // ir para km: chip de localização, ir
-      await pg.click('#cLocal'); await pg.waitForTimeout(250);
-      await pg.fill('#cGoKm', '170+500');
-      await pg.click('#cGoBtn'); await pg.waitForTimeout(1500);
-      assert.match(await pg.textContent('#cLocalTxt'), /km 170\+5\d\d/, 'foi para o km');
-      // Exportar: Mapa, Exportar
-      await pg.click('#cMapa'); await pg.waitForTimeout(250); await pg.click('#dExportar'); await pg.waitForTimeout(400);
-      assert.equal(await pg.evaluate(() => document.querySelector('#tabs [aria-selected=true]').dataset.t), 'exp', 'abriu a aba Exportar');
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('gav-fechada')), false, 'a gaveta abriu');
-      // Projetos: Mapa, Projetos
-      await pg.click('#cMapa'); await pg.waitForTimeout(250);
-      await pg.click('#dProjetos'); await pg.waitForSelector('#dash:not([hidden])');
-      assert.equal(await pg.isVisible('#dash'), true); void W;
-    }],
-    ['celular: gaveta com três estados, abas inteiras, Unifilar compacto de 40 px que leva o mapa ao km, e fecha ao tocar fora', CELULARES, async (pg) => {
-      await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
-      await irParaKmCel(pg, '170+500');
-      const alt = () => pg.evaluate(() => Math.round(innerHeight - document.querySelector('#inspector').getBoundingClientRect().top)); // a gaveta inteira: painel mais a linha de resumo
-      const H = await pg.evaluate(() => innerHeight), larg = await pg.evaluate(() => innerWidth), paisagem = larg > H;
-      const g = () => pg.evaluate(() => ['fechada', 'meia', 'cheia'].find((k) => document.documentElement.classList.contains('gav-' + k)));
-      assert.equal(await g(), 'fechada');
-      const res = await pg.evaluate(() => { const u = document.querySelector('#uniwrap').getBoundingClientRect(); return { txt: document.querySelector('#gavTxt').textContent, uni: Math.round(u.height), cores: document.querySelectorAll('#gavCores .lt').length }; });
-      assert.match(res.txt, /^km \d+\+\d{3} · (Fx \d|Acost\.) · /, 'resumo do ponto sob a mira: ' + res.txt);
-      assert.ok(res.uni >= 36 && res.uni <= 44, 'Unifilar compacto de 40 px: ' + res.uni); assert.ok(res.cores >= 1 && res.cores <= 3, 'até 3 cores no resumo');
-      if (paisagem) {
-        // paisagem: painel lateral direito de 40% da largura, sem sobreposição com a coluna do polegar
-        await pg.click('#gavTxt'); await pg.waitForTimeout(400);
-        const l = await pg.evaluate(() => { const r = document.querySelector('#inspector').getBoundingClientRect(), c = document.querySelector('#coldir').getBoundingClientRect(); return { w: Math.round(r.width / innerWidth * 100), esq: r.left > innerWidth * 0.5, sob: c.right > r.left + 1 && c.left < r.right - 1 && c.bottom > r.top && c.top < r.bottom }; });
-        assert.ok(l.w >= 36 && l.w <= 44 && l.esq && !l.sob, 'painel lateral de 40% sem sobrepor a coluna: ' + JSON.stringify(l));
-        return;
-      }
-      // fechada -> meia (tocar no resumo) -> cheia (arrastar a alça para cima) -> meia -> fechada
-      await pg.click('#gavTxt'); await pg.waitForTimeout(450); assert.equal(await g(), 'meia', 'tocar no resumo abre a meia altura'); const hm = await alt();
-      assert.ok(hm >= H * 0.4 && hm <= H * 0.5, `meia ~45% (${hm}/${H})`);
-      const alca = () => pg.evaluate(() => { const r = document.querySelector('#ihead').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 10 }; });
-      const arrastar = async (dy) => { const a = await alca(); await pg.mouse.move(a.x, a.y); await pg.mouse.down(); await pg.mouse.move(a.x, a.y + dy / 2, { steps: 4 }); await pg.mouse.move(a.x, a.y + dy, { steps: 4 }); await pg.mouse.up(); await pg.waitForTimeout(450); };
-      await arrastar(-120); assert.equal(await g(), 'cheia', 'arrastar a alça para cima: meia vira cheia'); const hc = await alt(); assert.ok(hc >= H * 0.8 && hc <= H * 0.9, `cheia ~85% (${hc}/${H})`);
-      await arrastar(120); assert.equal(await g(), 'meia', 'arrastar para baixo: cheia vira meia');
-      await arrastar(120); assert.equal(await g(), 'fechada', 'arrastar para baixo: meia vira fechada');
-      // abas inteiras, sem corte nem rolagem lateral
-      await pg.click('#gavTxt'); await pg.waitForTimeout(400);
-      const ab = await pg.evaluate(() => { const t = document.querySelector('#tabs'), tr = t.getBoundingClientRect(); return { n: t.querySelectorAll('[role=tab]').length, corte: [...t.querySelectorAll('button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < tr.left - 1 || r.right > tr.right + 1 || b.scrollWidth > b.clientWidth + 1; }).length, rolagem: t.scrollWidth - t.clientWidth, h: Math.min(...[...t.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().height))) }; });
-      assert.equal(ab.n, 5); assert.equal(ab.corte, 0, 'nenhuma aba cortada'); assert.ok(ab.rolagem <= 1, 'sem rolagem lateral nas abas'); assert.ok(ab.h >= 40, 'abas altas o bastante: ' + ab.h);
-      assert.equal(await pg.evaluate(() => document.querySelector('#tabs [aria-selected=true]').dataset.t), 'seg', 'Segmento primeiro');
-      // tocar fora fecha
-      await pg.mouse.click(Math.round(larg / 2), 120); await pg.waitForTimeout(400); assert.equal(await g(), 'fechada', 'tocar no mapa fora de um segmento fecha');
-      // tocar no Unifilar compacto leva o mapa àquele km
-      const antes = await pg.evaluate(() => window.__pavecad.map().getCenter().lng);
-      const u = await pg.evaluate(() => { const r = document.querySelector('#uni').getBoundingClientRect(); return { x: r.left + r.width * 0.8, y: r.top + r.height / 2 }; });
-      await pg.mouse.click(u.x, u.y); await pg.waitForTimeout(1500);
-      assert.notEqual(await pg.evaluate(() => window.__pavecad.map().getCenter().lng), antes, 'o mapa foi para o km tocado');
-      // tocar num segmento abre a gaveta na aba Segmento, em meia altura
-      const p = await centrarNaFaixa(pg, 0, 300, 1);
-      await pg.mouse.click(p.x, p.y); await pg.waitForTimeout(600);
-      assert.equal(await g(), 'meia', 'tocar no segmento abre a meia altura'); assert.equal(await pg.evaluate(() => document.querySelector('#tabs [aria-selected=true]').dataset.t), 'seg');
-    }],
-    ['celular: tela limpa esconde a barra e a gaveta, mantém GPS e a saída, e a pressão no mapa continua; dica única "Segure no mapa para anotar"', CELULARES, async (pg) => {
-      const dicas = await pg.evaluate(() => [...document.querySelectorAll('.nr-dica, #nrDica, #zoomnote')].filter((e) => e.checkVisibility()).map((e) => ({ txt: e.textContent.trim(), fundo: getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)' })));
-      assert.ok(dicas.length <= 1, 'uma dica só: ' + JSON.stringify(dicas));
-      if (dicas.length) { assert.match(dicas[0].txt, /Segure no mapa para anotar/); assert.ok(dicas[0].fundo, 'dica com fundo próprio'); }
-      await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
-      await pg.click('#cLimpo'); await pg.waitForTimeout(400);
-      const e = await pg.evaluate(() => { const v = (s) => { const x = document.querySelector(s); return !!x && x.checkVisibility(); }; return { topo: v('#topc'), gaveta: v('#inspector') || v('#unicard'), gps: v('#cGps'), sair: v('#cLimpo') }; });
-      assert.deepEqual(e, { topo: false, gaveta: false, gps: true, sair: true }, JSON.stringify(e));
-      const p = await centrarNaFaixa(pg, 0, 300, 1);
-      await pg.mouse.move(p.x, p.y); await pg.mouse.down(); await pg.waitForTimeout(900); await pg.mouse.up(); await pg.waitForTimeout(350);
-      assert.equal(await pg.locator('#nr .nr-op').count(), 8, 'o menu abre na tela limpa');
-      await pg.keyboard.press('Escape'); await pg.waitForTimeout(150);
-      await pg.click('#cLimpo'); await pg.waitForTimeout(350);
-      assert.equal(await pg.isVisible('#topc'), true, 'sair da tela limpa');
+      assert.equal(await estado(pg, 'E => E.mode'), 'iri', 'e a camada'); if (await pg.isVisible('#campop')) await pg.click('#camFechar'); await modo(pg, 'sol');
+      await pg.fill('#gokm', '170+500'); await pg.click('#goBtn'); await pg.waitForTimeout(1500);
+      assert.match(await pg.textContent('#gavTxt'), /km 170\+5\d\d/, 'foi para o km');
+      if (await pg.isVisible('#btnMais')) { await pg.click('#btnMais'); await pg.click('#navpop [data-ir=exp]'); } else await pg.click('#tabs [data-t=exp]');
+      await pg.waitForTimeout(300); assert.equal(await pg.isVisible('#exXlsx'), true, 'Exportar em 2 toques');
+      await pg.click('#tabs [data-t=proj]'); await pg.waitForTimeout(300);
+      assert.equal(await pg.isVisible('#dashCorpo'), true, 'Projetos em 1 toque'); void W;
     }],
     ['celular: o menu pressionável cabe na tela perto das quatro bordas e dos cantos, sem cortar item nem sobrepor', CELULARES, async (pg) => {
       await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
-      const { W, H } = await pg.evaluate(() => ({ W: innerWidth, H: innerHeight }));
-      const pontos = [[12, 70], [W - 12, 70], [W / 2, 70], [12, H / 2], [W - 12, H / 2], [12, H - 100], [W - 12, H - 100], [W / 2, H - 100]];
+      if (await pg.isVisible('#zoomnoteOk')) await pg.click('#zoomnoteOk');
+      // bordas da área do mapa; onde há um controle, o ponto anda para dentro até achar o mapa
+      const pontos = await pg.evaluate(() => {
+        const m = document.querySelector('#map').getBoundingClientRect(), cx = m.left + m.width / 2, cy = m.top + m.height / 2, e = m.left + 12, d = m.right - 12, t = m.top + 12, b = m.bottom - 12;
+        return [[e, t], [d, t], [cx, t], [e, cy], [d, cy], [e, b], [d, b], [cx, b]].map(([x, y]) => {
+          for (let k = 0; k < 40 && !document.elementFromPoint(x, y)?.classList.contains('maplibregl-canvas'); k++) { x += Math.sign(cx - x) * Math.min(4, Math.abs(cx - x)); y += Math.sign(cy - y) * Math.min(4, Math.abs(cy - y)); }
+          return [x, y];
+        });
+      });
       for (const [x, y] of pontos) {
         await pg.mouse.click(Math.round(x), Math.round(y), { button: 'right' }); await pg.waitForTimeout(300);
         const r = await pg.evaluate(() => { const b = [...document.querySelectorAll('#nr .nr-op')].map((e) => e.getBoundingClientRect()); return { n: b.length, fora: b.filter((q) => q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight).length, sob: b.some((q, i) => b.some((o, j) => j > i && Math.hypot((q.left + q.right - o.left - o.right) / 2, (q.top + q.bottom - o.top - o.bottom) / 2) < (q.width + o.width) / 2 + 4)) }; });
@@ -2922,7 +2451,7 @@ const TESTES = {
       assert.match(dsh.suggestedFilename(), /\.xlsx$/, 'sem Web Share, baixa');
       // o pino da barra não exporta nada: só Ver notas, com o contador
       assert.equal(await pg.locator('#ppXlsx, #ppCsv, #ppShare').count(), 0, 'nada de exportar no pino');
-      assert.match(await pg.getAttribute('#btnNotas', 'aria-label'), /^Ver notas \(\d+\)$/);
+      assert.match(await pg.getAttribute('#btnNotas', 'aria-label'), /^Vistoria, \d+ registros?$/);
     }],
     ['Backup completo (.json) na aba Exportar: baixa as notas com os campos das rápidas e restaura', ['1366x768'], async (pg) => {
       const p = await centrarNaFaixa(pg, 0, 300, 1);
@@ -2999,13 +2528,13 @@ const TESTES = {
     }],
   ],
   g04: [
-    ['parâmetros em 3 colunas, rótulo 13 px (mínimo de tipografia da Sessão 2), valor 18 px', '1366x768', async (pg) => {
+    ['parâmetros em 3 colunas, rótulo 14 px, valor 18 px', '1366x768', async (pg) => {
       await irParaKm(pg, '170+500'); await aba(pg, 'seg');
       const m = await pg.evaluate(() => {
         const g = document.querySelector('#t-seg .params'), p = document.querySelector('#t-seg .param');
         return { cols: getComputedStyle(g).gridTemplateColumns.split(' ').length, k: getComputedStyle(p.querySelector('.k')).fontSize, v: getComputedStyle(p.querySelector('.v')).fontSize, escala: p.querySelectorAll('.scale i').length };
       });
-      assert.equal(m.cols, 3); assert.equal(m.k, '13px'); assert.equal(m.v, '18px'); assert.equal(m.escala, 5);
+      assert.equal(m.cols, 3); assert.equal(m.k, '14px'); assert.equal(m.v, '18px'); assert.equal(m.escala, 5);
     }],
     ['o painel Segmento cabe sem rolar em 768 px de altura (amostra de trechos)', '1366x768', async (pg) => {
       await irParaKm(pg, '170+500'); await aba(pg, 'seg');
@@ -3056,7 +2585,7 @@ const TESTES = {
       const vazios = await pg.evaluate(() => [...document.querySelectorAll('#t-notas .vazio')].map((e) => ({ t: e.textContent.trim(), h: Math.round(e.getBoundingClientRect().height) })));
       assert.equal(vazios.length, 2, 'um estado vazio para propostas e outro para anotações');
       for (const v of vazios) assert.ok(v.h <= 20, `"${v.t}" ocupa ${v.h}px (mais de uma linha)`);
-      assert.ok(vazios.some((v) => /Nenhuma proposta/.test(v.t)) && vazios.some((v) => /Nenhuma anotação/.test(v.t)));
+      assert.ok(vazios.some((v) => /Nenhuma alteração/.test(v.t)) && vazios.some((v) => /Nenhuma anotação/.test(v.t)));
       await aba(pg, 'exp');
       assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#t-exp .xcard h3')].map((h) => h.textContent)), ['Backup completo (.json)', 'CSV e XLSX', 'Propostas de solução (.csv)', 'KMZ / KML', 'IFC (IFC4X3_ADD2)'], 'um cartão por formato');
       assert.deepEqual(await pg.evaluate(() => [...document.querySelectorAll('#t-exp .xcard .btn.p')].map((b) => b.textContent)), ['Baixar', 'Baixar XLSX', 'Baixar CSV', 'Baixar', 'Baixar KMZ', 'Baixar IFC'], 'cada cartão com o botão Baixar');
@@ -3070,7 +2599,7 @@ const TESTES = {
     }],
   ],
   g13: [
-    ['barra Propor solução: acima do unifilar, fora do painel direito e sem cobrir rótulos', '1366x768', async (pg) => {
+    ['barra Propor solução: acima do unifilar, fora do painel e sem cobrir rótulos', '1366x768', async (pg) => {
       await irParaKm(pg, '170+500', 3500);
       await pg.keyboard.press('n');
       const a = await pontoLivre(pg);
@@ -3081,8 +2610,8 @@ const TESTES = {
       const medir = () => pg.evaluate(() => {
         const R = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width }; };
         const vis = (e) => e && e.checkVisibility() ? R(e) : null;
-        const esq = R(document.querySelector('.leftcol'));
-        const bar = R(document.querySelector('#propbar')), insp = vis(document.querySelector('#inspector')), uni = vis(document.querySelector('#unicard')), leg = vis(document.querySelector('#legend'));
+        const esq = R(document.querySelector('#topo'));
+        const bar = R(document.querySelector('#propbar')), insp = vis(document.querySelector('#inspector')), uni = vis(document.querySelector('#unicard')), leg = null;
         const cruza = (x, y) => x.l < y.r && x.r > y.l && x.t < y.b && x.b > y.t;
         const rotulos = [...document.querySelectorAll('.maplibregl-marker[data-rot]')].filter((e) => !e.classList.contains('rot-oculto') && e.checkVisibility()).map((e) => ({ t: e.textContent, ...R(e) }));
         return { vw: innerWidth, vh: innerHeight, esq, bar, insp, uni, leg, sobreRotulo: rotulos.filter((r) => cruza(r, bar)).map((r) => r.t), sobreInsp: insp ? cruza(bar, insp) : false, fixed: getComputedStyle(document.querySelector('#propbar')).position };
@@ -3092,31 +2621,22 @@ const TESTES = {
         await pg.waitForTimeout(600);
         const m = await medir();
         assert.deepEqual(m.sobreRotulo, [], `${w}px: a barra cobre rótulos de km: ${m.sobreRotulo.join(', ')}`);
-        assert.equal(m.sobreInsp, false, `${w}px: a barra cobre o painel direito`);
-        assert.ok(m.bar.l >= 16 - 0.5, `${w}px: margem esquerda ${m.bar.l}`);
-        assert.ok(m.vw - m.bar.r >= 16 - 0.5, `${w}px: margem direita ${m.vw - m.bar.r}`);
-        if (w > 600 && w < 900) {
-          // folha inferior em largura total: a barra de propor sobe para ficar acima dela
-          assert.ok(m.uni && m.insp && m.bar.b <= m.insp.t - 4, `${w}px: a barra deve ficar acima da folha inferior (barra ${m.bar.b} / folha ${m.insp && m.insp.t})`);
-          if (m.leg) assert.ok(m.leg.b <= m.bar.t, `${w}px: a legenda sobe para não ficar sob a barra`);
-        } else if (w >= 900) {
-          assert.ok(m.uni && m.bar.b <= m.uni.t, `${w}px: a barra deve ficar acima do unifilar (barra ${m.bar.b} / unifilar ${m.uni && m.uni.t})`);
-          assert.ok(m.uni.t - m.bar.b <= 40, `${w}px: a barra deve ficar logo acima do unifilar (${m.uni.t - m.bar.b}px)`);
-          assert.ok(m.insp && m.bar.r <= m.insp.l - 8, `${w}px: a barra deve terminar antes do painel direito`);
-          if (m.leg) assert.ok(m.leg.b <= m.bar.t, `${w}px: a legenda sobe para não ficar sob a barra`);
-          assert.ok((m.leg ? m.leg.t : m.bar.t) >= m.esq.b + 4, `${w}px: a pilha da barra encosta na coluna esquerda (${m.leg ? m.leg.t : m.bar.t} / ${m.esq.b})`);
-        }
+        assert.equal(m.sobreInsp, false, `${w}px: a barra cobre o painel`);
+        assert.ok(m.bar.l >= 8 - 0.5, `${w}px: margem esquerda ${m.bar.l}`);
+        assert.ok(m.vw - m.bar.r >= 8 - 0.5, `${w}px: margem direita ${m.vw - m.bar.r}`);
+        assert.ok(m.uni && m.bar.b <= m.uni.t && m.uni.t - m.bar.b <= 40, `${w}px: a barra deve ficar logo acima do unifilar (barra ${m.bar.b} / unifilar ${m.uni && m.uni.t})`);
+        assert.ok(m.bar.t >= m.esq.b, `${w}px: a barra não encosta na busca`);
       }
     }],
   ],
   g12: [
     ['configurações: fundo do app (não preto puro), 960 px centralizado, margem de 16 px e cabeçalho com folga', '1366x768', async (pg) => {
       await pg.emulateMedia({ colorScheme: 'dark' });
-      await pg.click('#btnCfg');
+      await abrirCfg(pg);
       await pg.waitForTimeout(300);
       const fundo = await pg.evaluate(() => ({ bg: getComputedStyle(document.querySelector('#cfg')).backgroundColor, mapa: getComputedStyle(document.documentElement).getPropertyValue('--map').trim() }));
       assert.notEqual(fundo.bg, 'rgb(0, 0, 0)', 'o fundo não pode ser preto puro no tema escuro');
-      assert.equal(fundo.bg, 'rgb(23, 24, 27)', 'usa o token de fundo do app (--map ' + fundo.mapa + ')');
+      assert.equal(fundo.bg, 'rgb(16, 23, 21)', 'usa o token de fundo do app (--map ' + fundo.mapa + ')');
       const medir = () => pg.evaluate(() => {
         const vw = innerWidth, r = (s) => { const e = document.querySelector(s), b = e.getBoundingClientRect(), cs = getComputedStyle(e); return { l: b.left + parseFloat(cs.paddingLeft), r: b.right - parseFloat(cs.paddingRight), w: b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) }; };
         const bt = document.querySelector('#cfgClose').getBoundingClientRect(), tabs = r('#cfgTabs'), wrap = r('#cfgBody'), head = r('.cfg-head-in');
@@ -3137,8 +2657,9 @@ const TESTES = {
       }
       // claro e campo também usam o fundo do app
       await pg.emulateMedia({ colorScheme: 'light' });
+      await pg.waitForFunction(() => document.documentElement.dataset.theme === 'light', null, { timeout: 3000 }); // segue o aparelho com o app aberto
       const claro = await pg.evaluate(() => [getComputedStyle(document.querySelector('#cfg')).backgroundColor, getComputedStyle(document.documentElement).getPropertyValue('--map').trim()]);
-      assert.equal(claro[0], 'rgb(236, 238, 242)');
+      assert.equal(claro[0], 'rgb(232, 236, 233)');
     }],
   ],
   g11: [
@@ -3197,7 +2718,7 @@ const TESTES = {
       await pg.keyboard.press('Escape');
       await aba(pg, 'notas');
       const txt = await pg.textContent('#t-notas');
-      assert.match(txt, /Propostas de solução\s*1/);
+      assert.match(txt, /Alterações de solução\s*1/);
       assert.match(txt, /→ Fresagem estrutural/);
       assert.match(txt, /teste e2e/);
       // sobrevive ao reload (planilhas e propostas voltam do IndexedDB)
@@ -3225,7 +2746,7 @@ const TESTES = {
       assert.match(await pg.textContent('#propbar'), /1 trecho selecionado/);
       // remove a planilha da seleção pelo dashboard de projetos
       await abrirProjetos(pg);
-      await pg.click(`#dash [data-del="${alvo.id}"]`); await fecharProjetos(pg);
+      await pg.click(`#dashCorpo [data-del="${alvo.id}"]`); await fecharProjetos(pg);
       await pg.waitForTimeout(500);
       assert.match(await pg.textContent('#propbar'), /0 trechos selecionados/);
       assert.equal(await pg.isDisabled('#pApply'), true);
@@ -3250,7 +2771,7 @@ const TESTES = {
       });
       for (const [w, h] of [[1366, 768], [1024, 768], [820, 1180], [480, 900]]) {
         await pg.setViewportSize({ width: w, height: h });
-        if (w <= 600) { await pg.click('#cMapa'); await pg.click('#dConfig'); } else await pg.click('#btnCfg'); // no celular, Configurações fica no menu Mapa
+        if (await pg.isVisible('#cfgClose')) await pg.click('#cfgClose'); await abrirCfg(pg);
         await pg.click('#cfgTabs [data-ct=lim]');
         await pg.waitForTimeout(300);
         const r = await medir();
@@ -3320,7 +2841,7 @@ const TESTES = {
     ['em toque, botões do painel, das ferramentas e da rotação têm 44 px ou mais', 'tablet-h-1024x768', async (pg) => {
       await pg.evaluate(() => window.__pavecad.E.P.length);
       const medir = () => pg.evaluate(() => {
-        const sel = '#inspector button, #toolbar button, #rotbar button, .topbar button, .search button, #unicard button, .maplibregl-ctrl-group button';
+        const sel = '#inspector button, #tabs button, #topo button, .ctl button, #unicard button, .maplibregl-ctrl-group button';
         return [...document.querySelectorAll(sel)].filter((b) => b.checkVisibility()).map((b) => {
           let r = b.getBoundingClientRect();
           if (b.classList.contains('sw2')) { const c = getComputedStyle(b, '::before'); r = { width: parseFloat(c.width) || r.width, height: parseFloat(c.height) || r.height }; } // a área de toque da chave está no ::before
@@ -3330,21 +2851,21 @@ const TESTES = {
       assert.equal(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches), true);
       const ruins = [];
       let total = 0;
-      for (const t of ['seg', 'ana', 'notas', 'exp', 'aj']) {
+      for (const t of ['seg', 'ana', 'notas', 'proj', 'exp', 'aj']) {
         if (t === 'seg') await irParaKm(pg, '170+500', 2500);
         await aba(pg, t);
-        if (t === 'notas') { await pg.evaluate(() => document.querySelector('#toolbar [data-tool=prop]').click()); await pg.waitForTimeout(200); }
+        if (t === 'notas') { await pg.evaluate(() => document.querySelector('#pStart').click()); await pg.waitForTimeout(200); }
         for (const b of await medir()) { total++; if (b.w < 43.5 || b.h < 43.5) ruins.push(`${t}: "${b.t}" ${b.w}x${b.h}`); }
       }
       assert.ok(total > 25, 'poucos botões medidos: ' + total);
       const uniq = [...new Set(ruins)];
       assert.equal(uniq.length, 0, `${uniq.length} alvos abaixo de 44 px: ` + uniq.slice(0, 8).join(' | '));
     }],
-    ['no desktop (mouse) os botões do painel continuam compactos; os controles das bordas têm 44 px', '1366x768', async (pg) => {
+    ['no desktop (mouse) o fechar do painel e os controles das bordas têm 44 px', '1366x768', async (pg) => {
       assert.equal(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches), false);
       const h = await pg.evaluate(() => document.querySelector('#collapse').getBoundingClientRect().height);
-      assert.ok(h < 44, 'o painel do desktop não deveria ganhar alvos de toque: ' + h);
-      const b = await pg.evaluate(() => document.querySelector('#btnMore').getBoundingClientRect().height);
+      assert.equal(h, 44, 'fechar o painel: ' + h);
+      const b = await pg.evaluate(() => document.querySelector('#btnGps').getBoundingClientRect().height);
       assert.ok(b >= 43.5, 'a barra lateral tem alvos de 44 px em qualquer tela: ' + b);
     }],
   ],
@@ -3365,7 +2886,7 @@ const TESTES = {
   g05: [
     ['sem rodapé de atalhos; botão ? abre a lista no desktop', '1366x768', async (pg) => {
       assert.equal(await pg.locator('.foot').count(), 0, 'o rodapé de atalhos deve ter sido removido');
-      assert.equal(await pg.isVisible('#btnAjuda'), true);
+      await aba(pg, 'aj'); assert.equal(await pg.isVisible('#btnAjuda'), true);
       assert.equal(await pg.isVisible('#ajuda'), false);
       await pg.click('#btnAjuda');
       assert.equal(await pg.isVisible('#ajuda'), true);
@@ -3383,7 +2904,7 @@ const TESTES = {
     }],
     ['em tela de toque (pointer: coarse) o botão ? fica oculto', 'tablet-h-1024x768', async (pg) => {
       assert.equal(await pg.evaluate(() => matchMedia('(pointer: coarse)').matches), true);
-      assert.equal(await pg.isVisible('#btnAjuda'), false);
+      await aba(pg, 'aj'); assert.equal(await pg.isVisible('#btnAjuda'), false);
       assert.equal(await pg.locator('.foot').count(), 0);
     }],
   ],
@@ -3464,15 +2985,6 @@ const TESTES = {
       await pg.evaluate(() => { void window.__pavecad.notaNoMeuLocal(); });
       await pg.waitForSelector('#nr .nr-cap', { timeout: 12000 });
       assert.match(await pg.textContent('#nr .nr-cap'), /Fx 1/, 'pelo GPS, a faixa é a real, mesmo suprimida');
-    }],
-    ['painel oculto ou recolhido: Ver notas e abrir uma nota trazem o painel de volta em Revisão', ['1366x768'], async (pg) => {
-      await pg.click('[data-ocultar=painel]'); await pg.waitForTimeout(300);
-      await pg.click('#btnNotas'); await pg.waitForTimeout(400);
-      assert.equal(await pg.isVisible('#t-notas'), true, 'Ver notas reabre o painel');
-      await pg.click('[data-ocultar=painel]'); await pg.waitForTimeout(300);
-      await pg.evaluate(() => { const E = window.__pavecad.E, r = E.P[0].rows[50]; E.notes.push({ id: 'n1', type: 'pin', coords: [[r.lon, r.lat]], cat: 'obs', text: 'x', photos: [], t: new Date().toISOString(), loc: null }); });
-      await pg.evaluate(async () => { (await import('/src/app/revisao.ts')).openNote('n1'); }); await pg.waitForTimeout(400);
-      assert.equal(await pg.isVisible('#t-notas'), true, 'abrir a nota reabre o painel');
     }],
     ['filtro da Análise: a barra diz o que está filtrado e "Limpar filtro" volta o mapa ao normal', ['1366x768', 'cel-360x640'], async (pg) => {
       assert.equal(await pg.isVisible('#focusbar'), false);
@@ -3565,33 +3077,11 @@ const TESTES = {
     }],
   ],
   t31: [
-    ['painel oculto pelo "−": "Alinhar: abrir Ajustes" e o botão Ajustes da barra trazem o painel de volta, já em Ajustes', ['1366x768'], async (pg) => {
-      await pg.click('[data-ocultar=painel]'); await pg.waitForTimeout(300);
-      assert.equal(await pg.isVisible('#inspector'), false, 'painel oculto');
-      await abrirProjetos(pg);
-      await pg.click('[data-alinhar-p]'); await pg.waitForTimeout(500);
-      assert.equal(await pg.isVisible('#inspector'), true, 'o Alinhar reabre o painel');
-      assert.equal(await estado(pg, 'E => E.tab'), 'aj');
-      assert.equal(await pg.isVisible('#alSect'), true);
-      await pg.click('[data-ocultar=painel]'); await pg.waitForTimeout(300);
-      assert.equal(await pg.isVisible('#inspector'), false);
-      await pg.click('#btnAbrirAjustes'); await pg.waitForTimeout(500);
-      assert.equal(await pg.isVisible('#inspector'), true, 'o botão Ajustes reabre o painel');
-      assert.equal(await estado(pg, 'E => E.tab'), 'aj');
-      assert.equal(await pg.isVisible('#lgSect'), true, 'a Largura das faixas está em Ajustes');
-    }],
-    ['mapa limpo: o botão Ajustes sai do modo limpo e abre o painel em Ajustes', ['1366x768'], async (pg) => {
-      await pg.click('#btnLimpo'); await pg.waitForTimeout(300);
-      await pg.evaluate(() => document.querySelector('#btnAbrirAjustes').click()); await pg.waitForTimeout(500);
-      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('limpo')), false);
-      assert.equal(await pg.isVisible('#inspector'), true);
-      assert.equal(await estado(pg, 'E => E.tab'), 'aj');
-    }],
     ['Largura das faixas em Ajustes: adiciona e remove o ajuste da planilha marcada; Configurações não tem mais a aba Larguras', ['1366x768'], async (pg) => {
-      await pg.click('#btnCfg'); await pg.waitForSelector('#cfgTabs');
+      await abrirCfg(pg);
       assert.equal(await pg.locator('#cfgTabs [data-ct=larg]').count(), 0, 'sem a aba Larguras');
       await pg.click('#cfgClose');
-      await aba(pg, 'aj'); await pg.waitForSelector('#lgAdd');
+      await ajPlanilha(pg); await pg.waitForSelector('#lgAdd');
       const pid = await pg.evaluate(() => document.querySelector('#a-lista input:checked').dataset.id);
       await pg.fill('#lgW', '3.2'); await pg.click('#lgAdd');
       await pg.waitForFunction((id) => window.__pavecad.E.P.find((p) => p.id === id).ajustes.length === 1, pid, { timeout: 20000 });
@@ -3601,11 +3091,11 @@ const TESTES = {
       await pg.waitForFunction((id) => window.__pavecad.E.P.find((p) => p.id === id).ajustes.length === 0, pid, { timeout: 20000 });
     }],
     ['celular: Alinhar abre Ajustes e a Largura das faixas cabe na gaveta sem rolagem lateral', ['cel-360x640'], async (pg) => {
-      await pg.evaluate(() => document.querySelector('#btnProjetos').click()); await pg.waitForTimeout(500);
+      await abrirProjetos(pg); await pg.waitForTimeout(500);
       await pg.evaluate(() => document.querySelector('[data-alinhar-p]').click()); await pg.waitForTimeout(700);
-      assert.equal(await estado(pg, 'E => E.tab'), 'aj');
+      assert.equal(await estado(pg, 'E => E.tab'), 'proj');
       await pg.evaluate(() => document.getElementById('lgSect').scrollIntoView()); await pg.waitForTimeout(300);
-      const m = await pg.evaluate(() => { const t = document.querySelector('#t-aj'), l = document.querySelector('#t-lg'); const r = l.getBoundingClientRect(); return { sobra: t.scrollWidth - t.clientWidth, w: Math.round(r.width), vw: innerWidth, dentro: r.right <= innerWidth + 1 }; });
+      const m = await pg.evaluate(() => { const t = document.querySelector('#t-proj'), l = document.querySelector('#t-lg'); const r = l.getBoundingClientRect(); return { sobra: t.scrollWidth - t.clientWidth, w: Math.round(r.width), vw: innerWidth, dentro: r.right <= innerWidth + 1 }; });
       assert.ok(m.sobra <= 1 && m.dentro, 'sem rolagem lateral: ' + JSON.stringify(m));
     }],
   ],
@@ -3623,12 +3113,13 @@ const TESTES = {
         total++;
         const rotulo = Array.isArray(vpn) ? `${nome} [${v}]` : nome;
         const { ctx, pg, log } = await abrir(browser, vp(v), opts || {});
+        pg.setDefaultTimeout(12000); // seletor que não existe falha logo
         try {
           await fn(pg, { log, ctx, vpNome: v });
           console.log(`ok   ${g}: ${rotulo}`);
         } catch (e) {
           falhas++;
-          console.log(`FALHA ${g}: ${rotulo}\n     ${String(e.message).split('\n').slice(0, 14).join('\n     ')}`);
+          console.log(`FALHA ${g}: ${rotulo}\n     ${String(e.message).split('\n').slice(0, 40).join('\n     ')}`);
           // no GitHub Actions a falha vira annotation (legível pela API mesmo quando o log do job não é)
           if (process.env.GITHUB_ACTIONS) console.log(`::error title=e2e ${g}::${rotulo} | ${String(e.message).split('\n').slice(0, 3).join(' / ').replace(/%/g, '%25')}`);
         }

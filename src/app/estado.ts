@@ -9,6 +9,7 @@ import type { Normais } from '../mapa/worker';
 import type { RowModel } from '../dominio/modelo';
 import type { IndKey, ModeKey } from '../dominio/indicadores';
 import type { Alvo, Proposta } from '../dominio/propostas';
+import type { Conferencia } from '../dominio/vistoria';
 import type { AjusteLargura } from '../dominio/larguras';
 import type { Desloc } from '../geometry/deslocamento';
 import type { Lane, Row } from '../formats/types';
@@ -80,7 +81,7 @@ export const E = {
   /** Suprime no mapa os trechos longos sem intervenção. */
   suprimir: { on: false, ...SUPRESSAO_PADRAO } as { on: boolean } & OpcoesSupressao,
   activeGroup: null as string | null,
-  layers: { drain: true, km: true, poi: true, notes: true } as Record<'drain' | 'km' | 'poi' | 'notes', boolean>,
+  layers: { drain: true, km: true, poi: true, notes: true, vist: true } as Record<'drain' | 'km' | 'poi' | 'notes' | 'vist', boolean>,
   mapReady: false,
   tool: null as Ferramenta,
   /** Até quando (ms) o clique que sobra de uma pressão longa no mapa deve ser ignorado. */
@@ -88,6 +89,8 @@ export const E = {
   notes: [] as Nota[],
   editing: null as Nota | null,
   props: [] as Proposta[],
+  /** Trechos conferidos em campo. */
+  vist: [] as Conferencia[],
   propSel: [] as Alvo[],
   propMode: 'run' as 'run' | 'one',
   propTo: 'FS4',
@@ -99,10 +102,9 @@ export const E = {
   /** Padrão além da cor (hachura nas classes críticas). null = automático: ligado no modo campo. */
   padrao: null as boolean | null,
   settingsPid: null as string | null,
-  /** Planilhas marcadas na aba Ajustes: geometria e deslocamento valem para todas. */
+  /** Planilhas marcadas em Projetos: geometria e deslocamento valem para todas. */
   settingsSel: new Set<string>(),
-  uniCollapsed: false,
-  tab: 'seg' as 'seg' | 'ana' | 'notas' | 'exp' | 'aj',
+  tab: 'seg' as 'seg' | 'ana' | 'notas' | 'proj' | 'exp' | 'aj',
   /** Cor de identificação de cada planilha, por nome (escolhida no dashboard de projetos). */
   coresProj: {} as Record<string, string>,
   /** Ajustes de largura salvos, por nome de planilha. Valem quando a planilha é aberta. */

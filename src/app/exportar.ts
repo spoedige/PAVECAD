@@ -23,10 +23,10 @@ export function renderExp() {
   const off = (n: number) => (n ? '' : 'disabled');
   const nLinhas = notasPlanilha ? nNotas : nProps;
   el.innerHTML = `${lembrete}
-    ${cartao({ id: 'xBackup', titulo: 'Backup completo (.json)', n: E.notes.length, texto: 'Planilhas, notas com fotos, propostas, catálogo e limiares deste aparelho. Use para guardar uma cópia ou levar tudo a outro aparelho.',
+    ${cartao({ id: 'xBackup', titulo: 'Backup completo (.json)', n: E.notes.length, texto: 'Planilhas, notas com fotos, vistoria, propostas, catálogo e limiares deste aparelho. Use para guardar uma cópia ou levar tudo a outro aparelho.',
       botoes: '<button class="btn p" id="bkDown">Baixar</button><button class="btn" id="bkImp">Importar backup</button>' })}
-    ${cartao({ id: 'xPlanilhas', titulo: 'CSV e XLSX', n: nLinhas, texto: 'Notas e alterações de solução: data, hora, tipo, local, solução atual e nova, efeito, coordenadas em graus e UTM. O CSV usa UTF-8 com BOM, ";" e vírgula decimal (Excel em português). Funciona sem internet.',
-      extra: `<div class="xg"><span class="xg-l">Conteúdo</span><div class="xchips"><button type="button" class="xchip" id="xcNotas" aria-pressed="${notasPlanilha}">Notas de campo</button></div></div>`,
+    ${cartao({ id: 'xPlanilhas', titulo: 'CSV e XLSX', n: nLinhas, texto: 'Trechos conferidos, notas e alterações de solução: data, hora, tipo, local, solução atual e nova, efeito, coordenadas em graus e UTM. O CSV usa UTF-8 com BOM, ";" e vírgula decimal (Excel em português). Funciona sem internet.',
+      extra: `<div class="xg"><span class="xg-l">Conteúdo</span><div class="xchips"><button type="button" class="xchip" id="xcNotas" aria-pressed="${notasPlanilha}">Notas e conferidos</button></div></div>`,
       botoes: `<button class="btn p" id="exXlsx" ${off(nLinhas)}>Baixar XLSX</button><button class="btn p" id="exCsv" ${off(nLinhas)}>Baixar CSV</button><button class="btn" id="exShare" ${off(nLinhas)}>Compartilhar</button>` })}
     ${cartao({ id: 'xProps', titulo: 'Propostas de solução (.csv)', n: nProps, texto: 'Trechos propostos, com código e solução atual e proposta, extensão, largura, área e as coordenadas do eixo da faixa.',
       botoes: `<button class="btn p" id="pCsvDown" ${off(nProps)}>Baixar</button><button class="btn" id="pCsv" ${off(nProps)}>Copiar tabela</button>` })}

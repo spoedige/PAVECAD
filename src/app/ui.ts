@@ -18,28 +18,13 @@ export function toast(msg: string, ms = 3400) {
 export function syncSeg(el: HTMLElement | null) {
   const b = el?.querySelector<HTMLElement>('[aria-pressed="true"],[aria-selected="true"]');
   if (!el) return;
-  if (!b) { if (el.id === 'tabs') el.style.setProperty('--w', '0px'); return; } // Alinhar abre o painel sem aba marcada
+  if (!b) return;
   el.style.setProperty('--x', b.offsetLeft + 'px');
   el.style.setProperty('--w', b.offsetWidth + 'px');
 }
 export const syncAllSegs = () => document.querySelectorAll<HTMLElement>('.seg').forEach(syncSeg);
 window.addEventListener('resize', syncAllSegs);
 document.fonts?.ready.then(syncAllSegs);
-
-/** Publica a altura da coluna superior direita (--hudm-h) para o painel lateral não depender de um número fixo. */
-export function observarHud(aoMudar?: () => void) {
-  const m = document.querySelector<HTMLElement>('.hud-main');
-  if (!m) return;
-  const set = () => { document.documentElement.style.setProperty('--hudm-h', Math.round(m.getBoundingClientRect().height) + 'px'); aoMudar?.(); };
-  let pend = false;
-  const agenda = () => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; set(); }); };
-  if (window.ResizeObserver) {
-    const ro = new ResizeObserver(agenda);
-    ro.observe(m);
-    for (const q of ['#inspector', '#legend', '#propbar', '#unicard', '.leftcol']) { const e = document.querySelector(q); if (e) ro.observe(e); }
-  }
-  set();
-}
 
 /** Liga a classe .mais no corpo de uma aba enquanto há conteúdo abaixo da área visível (gradiente de rolagem). */
 export function observarRolagem(el: HTMLElement) {
@@ -53,7 +38,7 @@ export function observarRolagem(el: HTMLElement) {
 /** Gesto vertical num cabeçalho (puxador). Arrastar `limite` px ou mais para baixo ou para cima chama o callback.
  *  Só vale quando `ativo()` é verdadeiro. Move e soltar são ouvidos na janela, porque o ponteiro pode sair do cabeçalho
  *  durante o arrasto. O clique que termina um arrasto é descartado, então tocar nas abas continua funcionando. */
-export function gestoVertical(el: HTMLElement, o: { aoBaixo: () => void; aoCima: () => void; ativo: () => boolean; limite?: number }) {
+export function gestoVertical(el: HTMLElement, o: { aoBaixo: (dy: number) => void; aoCima: () => void; ativo: () => boolean; limite?: number }) {
   const limite = o.limite ?? 40;
   let id = -1, y0 = 0, moveu = false;
   const mover = (e: PointerEvent) => { if (e.pointerId === id && Math.abs(e.clientY - y0) > 8) moveu = true; };
@@ -66,7 +51,7 @@ export function gestoVertical(el: HTMLElement, o: { aoBaixo: () => void; aoCima:
     const dy = e.clientY - y0;
     if (cancelado) moveu = false; // gesto interrompido: o próximo toque no elemento não é engolido
     if (cancelado || !moveu) return;
-    if (dy >= limite) o.aoBaixo(); else if (dy <= -limite) o.aoCima();
+    if (dy >= limite) o.aoBaixo(dy); else if (dy <= -limite) o.aoCima();
   };
   const aoSoltar = (e: PointerEvent) => soltar(e, false);
   const aoCancelar = (e: PointerEvent) => soltar(e, true);

@@ -1,13 +1,19 @@
 import { E } from './estado';
-import { setLimpo, setOculto } from './grupos';
-import { ehCelular, setGavetaCel, setPainel } from './layout';
+import { ehCelular, painelAberto, setFolhaCheia, setPainel } from './layout';
 import { setTab } from './paineis';
 
-/** Abre o painel numa aba, de qualquer estado: painel oculto pelo "−", mapa limpo, painel recolhido ou gaveta fechada no celular. */
-export function abrirPainelNaAba(aba: typeof E.tab, gavetaCheia = false) {
-  setOculto('painel', false);
-  setLimpo(false);
-  setPainel(false, false); // expande o painel (no celular, abre a gaveta)
-  if (gavetaCheia && ehCelular()) setGavetaCel('cheia');
+/** Trecho e Vistoria dividem a tela do celular com o mapa. As outras abas não precisam dele e abrem na folha cheia. */
+const COM_MAPA: (typeof E.tab)[] = ['seg', 'notas'];
+
+/** Abre o painel numa aba, de qualquer estado. */
+export function abrirPainelNaAba(aba: typeof E.tab, folhaCheia = !COM_MAPA.includes(aba)) {
   setTab(aba);
+  setPainel(true);
+  if (ehCelular()) setFolhaCheia(folhaCheia);
+}
+
+/** Menu e atalhos: abre a aba; se ela já está aberta, fecha o painel. */
+export function alternarAba(aba: typeof E.tab) {
+  if (painelAberto() && E.tab === aba) setPainel(false);
+  else abrirPainelNaAba(aba);
 }

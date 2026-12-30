@@ -161,6 +161,13 @@ export function linhasDePropostas(props: PropExport[], ctx: (p: PropExport) => C
   return out;
 }
 
+/** Trecho conferido em campo: a solução da planilha vale. */
+export interface ConfereExport extends Omit<ContextoProp, 'nova' | 'efeito'> { t: string; lane: number }
+export function linhasDeConferidos(itens: ConfereExport[]): Linha[] {
+  const ls = linhasDePropostas(itens.map((c, i) => ({ id: String(i), t: c.t, lane: c.lane, note: '' })), (r) => ({ ...itens[+r.id], nova: '', efeito: '' }));
+  return ls.map((l) => ({ ...l, tipo: 'Confere', extAntes: null, extDepois: null, status: 'Conferida' }));
+}
+
 /** Notas e alterações juntas, da mais antiga para a mais nova. */
 export const juntarLinhas = (...listas: Linha[][]): Linha[] => listas.flat().sort((a, b) => a.data + a.hora - (b.data + b.hora));
 

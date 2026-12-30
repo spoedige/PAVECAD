@@ -1,5 +1,7 @@
 # Auditoria de responsividade (Sessão 5)
 
+> Resultados abaixo: interface anterior ao menu único (dezembro de 2026). O script já usa os seletores novos; no celular, o mínimo de mapa livre passou a 70% em pé e 60% deitado, porque o menu e a faixa do unifilar ficam fixos.
+
 Script: `npm run auditoria-ui` (fora do CI obrigatório). Aceita `-- --vp 360x640,1366x768` e `-- --estados planilha,dashboard`.
 Saída local, ignorada pelo git: `capturas/auditoria-ui/` (capturas por viewport e estado, `achados.json`, `relatorio.md` com a tabela viewport, estado, problema, gravidade).
 

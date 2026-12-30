@@ -1,3 +1,4 @@
+import { lerRegistro } from './vistoria';
 import * as catalogo from '../dominio/catalogo';
 import { getLimites, setLimites, type Limites } from '../dominio/indicadores';
 import { aplicarLarguras, type AjusteLargura } from '../dominio/larguras';
@@ -23,7 +24,8 @@ export async function carregarConfig() {
   const itens = await db.todos<RegistroConfig>('config');
   for (const it of itens) {
     try {
-      if (it.id === 'catalogo') catalogo.importar(it.json);
+      if (lerRegistro(it)) continue;
+      else if (it.id === 'catalogo') catalogo.importar(it.json);
       else if (it.id === 'limiares') setLimites(it.limites as Limites);
       else if (it.id.startsWith('larguras:')) E.ajustesSalvos[it.pname as string] = it.ajustes as AjusteLargura[];
       else if (it.id.startsWith('cor:')) E.coresProj[it.pname as string] = String(it.cor);

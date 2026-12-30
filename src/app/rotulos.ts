@@ -11,9 +11,7 @@ const rect = (e: Element): Ret => { const r = e.getBoundingClientRect(); return 
 
 /** Elementos da interface que cobrem o mapa. */
 const BLOQUEIOS = [
-  '.stage .glass:not(.toast):not(.tip)', '.stage .chipbtn', '.stage .pillbtn', '.stage .iconbtn', '.stage .zoomnote',
-  '.stage .maplibregl-ctrl-group', '.stage .maplibregl-ctrl-scale', '.stage .maplibregl-ctrl-attrib',
-  '.stage .tools button', '.grestaura', '#legend', '#propbar', '#inspector', '#unicard',
+  '.stage .glass:not(.toast):not(.tip)', '.ctl > button', '.stage .maplibregl-ctrl-group', '.stage .maplibregl-ctrl-scale', '.stage .maplibregl-ctrl-attrib', '.topo > *', '#campop',
 ].join(',');
 
 export interface OpcoesRotulos {
