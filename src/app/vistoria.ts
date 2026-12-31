@@ -1,3 +1,4 @@
+import { fichaAberta } from './layout';
 import { efeitoDe, runAt, runLabel, runStats, type Proposta } from '../dominio/propostas';
 import { trColor, trLabel, trOrder } from '../dominio/solucoes';
 import { ALTERADO, CONFERIDO, LIVRE, pedacos, progresso, proximo, reposicionarVistoria, retirar, situacao, solDe, type Conferencia } from '../dominio/vistoria';
@@ -98,7 +99,8 @@ export function conferir() {
   // conferência antiga cuja solução mudou na planilha: sai, a nova ocupa o lugar
   const lim = novos.reduce((l, q) => { const r = retirar(l.list, p, s.lane, q.r0, q.r1); return { list: r.list }; }, { list: antes });
   trocarLista([...lim.list, ...recs]);
-  toastAcao(`Conferido: ${runLabel(p, { r0, r1 })}`, 'Desfazer', () => trocarLista(antes));
+  // na ficha do celular, a linha "Conferido" já tem o Desfazer
+  if (!fichaAberta()) toastAcao(`Conferido: ${runLabel(p, { r0, r1 })}`, 'Desfazer', () => trocarLista(antes));
 }
 function trocarLista(nova: Conferencia[]) {
   const tem = new Set(nova.map((c) => c.id)), tinha = new Set(E.vist.map((c) => c.id));
@@ -136,7 +138,7 @@ export function htmlAcoes(): string {
   const quando = run.r1 > run.r0 ? `<div class="alcance"><div class="seg" id="sAlc" role="group" aria-label="Vale para"><button type="button" data-alc="run" aria-pressed="${!pedaco}">Trecho inteiro</button><button type="button" data-alc="parte" aria-pressed="${!!pedaco}">Só um pedaço</button></div>
     ${pedaco ? passo('r0', 'De', p.kmLab[r0], r0 > run.r0, r0 < r1) + passo('r1', 'Até', runLabel(p, { r0, r1 }).split(' a ')[1], r1 > r0, r1 < run.r1) : ''}</div>` : '';
   const troca = trocando === chave ? `<div class="troca" id="sTroca"><input id="sObs" placeholder="Observação (opcional)" aria-label="Observação" value="${esc(obs)}"><div class="sect">Nova solução</div><div class="list">${[...trOrder(), '-'].map((k) => `<button type="button" class="row" data-para="${esc(k)}" ${k === run.from ? 'disabled' : ''}><span class="sw" style="background:${tc(k)}"></span><span class="grow">${esc(trLabel(k))}${k === '-' ? '' : `<small>${esc(k)}</small>`}</span></button>`).join('')}</div></div>` : '';
-  return `<div class="sol"><span class="sw" style="background:${tc(run.from)}"></span><div><b>${esc(trLabel(run.from))}</b><span class="num">${esc(runLabel(p, { r0, r1 }))}<br>${metros(st.len)} · ${fmt(st.area, 0)} m²</span></div></div>
+  return `<div class="sol"><span class="sw" style="background:${tc(run.from)}"></span><div><b>${esc(trLabel(run.from))}</b><span class="num">${esc(runLabel(p, { r0, r1 }))}<i class="so-ficha"> · </i><br>${metros(st.len)}<i class="area"> · ${fmt(st.area, 0)} m²</i></span></div>${run.r1 > run.r0 ? `<button class="btn so-ficha" type="button" data-alc="${pedaco ? 'run' : 'parte'}" aria-label="${pedaco ? 'Usar o trecho inteiro' : 'Usar só um pedaço do trecho'}">${pedaco ? 'Inteiro' : 'Só um pedaço'}</button>` : ''}</div>
     ${estado}${quando}
     <div class="acoes">${pronto ? `<button class="pillbtn primary" id="sProx" type="button">Próximo ${IC.ir}</button>` : `<button class="pillbtn primary" id="sConf" type="button">${IC.ok}Confere</button>`}
       <button class="pillbtn" id="sAlt" type="button" aria-expanded="${trocando === chave}">Alterar</button><button class="pillbtn" id="sNote" type="button">Anotar</button></div>${troca}`;
@@ -148,7 +150,7 @@ export function ligarAcoes(el: HTMLElement) {
   pintarPedaco();
   em('sConf', conferir);
   em('sProx', irAoProximo);
-  em('sAlt', () => { trocando = trocando === chave ? '' : chave; renderSeg(); el.querySelector('#sTroca')?.scrollIntoView({ block: 'nearest' }); });
+  em('sAlt', () => { trocando = trocando === chave ? '' : chave; renderSeg(); if (!fichaAberta()) el.querySelector('#sTroca')?.scrollIntoView({ block: 'nearest' }); });
   em('sDesfaz', () => {
     const antes = E.vist, prop = E.props.find((x) => x.pid === p.id && !x.orfa && x.lane === s.lane && s.row >= x.r0 && s.row <= x.r1);
     if (prop) { const volta = removerProposta(prop); atualizarTudo(); toastAcao('Alteração removida', 'Desfazer', () => { volta(); atualizarTudo(); }); return; }

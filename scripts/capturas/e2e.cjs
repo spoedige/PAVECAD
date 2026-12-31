@@ -135,6 +135,28 @@ const TESTES = {
       await pg.mouse.move(195, h.y + 12); await pg.mouse.down(); await pg.mouse.move(195, h.y + 700, { steps: 8 }); await pg.mouse.up(); await pg.waitForTimeout(400);
       assert.equal(await pg.isVisible('#inspector'), false, 'arrastar até o fim fecha');
     }],
+    ['celular: ficha do trecho compacta: mapa livre de 60% ou mais (50% em tela baixa), ações sem rolar, sem balão nem unifilar por cima; Anotar e Alterar mantêm o trecho à vista; a seta abre tudo', ['cel-360x640', 'cel-390x844', 'cel-412x915'], async (pg) => {
+      if (await pg.isVisible('#zoomnoteOk')) await pg.click('#zoomnoteOk');
+      const livre = () => pg.evaluate(() => { let l = 0, t = 0; for (let y = 4; y < innerHeight; y += 8) for (let x = 4; x < innerWidth; x += 8) { t++; const e = document.elementFromPoint(x, y); if (e && e.closest('#map') && !e.closest('.maplibregl-ctrl-attrib')) l++; } return (100 * l) / t; });
+      const aVista = () => pg.evaluate(() => { const { E, map } = window.__pavecad, r = E.P.find((p) => p.id === E.sel.pid).rows[E.sel.row], q = map().project([r.lon, r.lat]), c = map().getContainer(); return q.x > 0 && q.x < c.clientWidth && q.y > 0 && q.y < c.clientHeight; });
+      const h = pg.viewportSize().height;
+      await pg.evaluate(() => { const { E, map, select } = window.__pavecad, r = E.P[0].rows[320]; map().jumpTo({ center: [r.lon, r.lat], zoom: 18 }); select(E.P[0].id, 320, 2, { tab: true }); });
+      await pg.waitForTimeout(900);
+      const f = await livre(); assert.ok(f >= (h < 700 ? 50 : 60), `ficha: mapa livre ${f.toFixed(1)}%`);
+      assert.equal(await pg.isVisible('#unicard'), false); assert.equal(await pg.isVisible('#tip'), false);
+      const fim = await pg.evaluate(() => { const a = document.querySelector('#sConf').getBoundingClientRect(), n = document.querySelector('.nav').getBoundingClientRect(); return n.top - a.bottom; });
+      assert.ok(fim >= 0, 'Confere acima do menu, sem rolar: ' + fim);
+      assert.ok(await aVista(), 'trecho à vista na ficha');
+      await pg.click('#sAlt'); await pg.waitForTimeout(900); assert.ok(await aVista(), 'trecho à vista ao alterar'); await pg.click('#sAlt');
+      await pg.click('#sNote'); await pg.waitForTimeout(900);
+      const n = await livre(); assert.ok(n >= (h < 700 ? 40 : 50), `anotar: mapa livre ${n.toFixed(1)}%`);
+      assert.ok(await aVista(), 'trecho à vista ao anotar');
+      await pg.fill('#noteText', 'teste'); await pg.click('#nSave'); await pg.waitForTimeout(400);
+      assert.equal(await estado(pg, 'E => E.notes.length'), 1);
+      assert.equal(await pg.isVisible('#sConf'), true, 'depois de salvar, volta ao trecho');
+      await pg.click('#sMais'); await pg.waitForTimeout(300);
+      assert.equal(await pg.isVisible('#t-seg .params'), true, 'a seta mostra os parâmetros');
+    }],
     ['camadas: interruptor de Trechos conferidos esconde e mostra a linha', ['1366x768'], async (pg) => {
       const v = () => pg.evaluate(() => window.__pavecad.map().getLayoutProperty('vist', 'visibility') ?? 'visible');
       await pg.click('#btnCamada'); await pg.click('[data-layer=vist]');
@@ -149,7 +171,7 @@ const TESTES = {
       assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0, a.r1]]);
       assert.match(await pg.textContent('#sEstado'), /Conferido/);
       assert.equal(await pg.isVisible('#sProx'), true, 'o botão principal vira Próximo');
-      await pg.click('.toast-acao button'); await pg.waitForTimeout(200);
+      await pg.click((await pg.isVisible('.toast-acao button')) ? '.toast-acao button' : '#sDesfaz'); await pg.waitForTimeout(200);
       assert.equal(await estado(pg, 'E => E.vist.length'), 0, 'Desfazer');
       await pg.click('#sConf'); await pg.waitForTimeout(400);
       await pg.reload(); await pg.waitForFunction(() => window.__pavecad?.E.P.length === 2, null, { timeout: 60000 }); await pg.waitForTimeout(500);
@@ -159,22 +181,22 @@ const TESTES = {
     }],
     ['Só um pedaço: Confere grava só os 20 m escolhidos e o resto do trecho continua a vistoriar', ['1366x768'], async (pg) => {
       const a = await trechoLongo(pg);
-      await pg.click('[data-alc=parte]');
+      await pg.click('[data-alc=parte]:visible');
       await pg.click('[data-passo="r1:-1"]');
       await pg.click('#sConf'); await pg.waitForTimeout(200);
       assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0, a.r0]]);
-      await pg.click('[data-alc=run]');
+      await pg.click('[data-alc=run]:visible');
       assert.match(await pg.textContent('#sEstado'), /em parte: 20 m/);
       await pg.click('#sConf'); await pg.waitForTimeout(200);
       assert.match(await pg.textContent('#sEstado'), /Conferido/);
     }],
     ['Alterar: escolher a solução grava só no pedaço, Desfazer remove; Confere não passa por cima do que foi alterado', ['1366x768'], async (pg) => {
       const a = await trechoLongo(pg);
-      await pg.click('[data-alc=parte]'); await pg.click('[data-passo="r1:-1"]');
+      await pg.click('[data-alc=parte]:visible'); await pg.click('[data-passo="r1:-1"]');
       await pg.click('#sAlt'); await pg.fill('#sObs', 'fora de lugar'); await pg.click('[data-para=REC]'); await pg.waitForTimeout(300);
       assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.props.map((c) => [c.r0, c.r1, c.to, c.note])), [[a.r0, a.r0, 'REC', 'fora de lugar']]);
       await pg.evaluate((x) => window.__pavecad.select(x.id, x.r0 + 2, x.l, { tab: true }), a); await pg.waitForTimeout(200);
-      if (await pg.isVisible('[data-alc=run]')) await pg.click('[data-alc=run]');
+      if (await pg.isVisible('[data-alc=run]:visible')) await pg.click('[data-alc=run]:visible');
       await pg.click('#sConf'); await pg.waitForTimeout(200);
       assert.deepEqual(await pg.evaluate(() => window.__pavecad.E.vist.map((c) => [c.r0, c.r1])), [[a.r0 + 1, a.r1]], 'a parte alterada fica de fora');
       await pg.evaluate((x) => window.__pavecad.select(x.id, x.r0, x.l, { tab: true }), a); await pg.waitForTimeout(200);
@@ -2166,7 +2188,7 @@ const TESTES = {
       };
       const menuAberto = () => pg.evaluate(() => document.querySelectorAll('#nr .nr-op').length);
       const estadoApp = (f) => pg.evaluate(`(${f})(window.__pavecad.E)`);
-      const respondem = async (rotulo) => { for (const sel of ['#btnCamada', '#btnGps', '#goBtn', '#gavTxt', '#tabs [data-t=notas]']) { const c = await centro(sel); assert.ok(c && c.ok, `${rotulo}: ${sel} deixou de responder (${c ? 'coberto por ' + c.topo : 'ausente'})`); } };
+      const respondem = async (rotulo) => { for (const sel of ['#btnCamada', '#btnGps', '#gokm', '#gavTxt', '#tabs [data-t=notas]']) { const c = await centro(sel); assert.ok(c && c.ok, `${rotulo}: ${sel} deixou de responder (${c ? 'coberto por ' + c.topo : 'ausente'})`); } };
       await pg.evaluate(() => document.querySelectorAll('.nr-dica,#nrDica').forEach((e) => e.remove()));
       let ponto = { x: 206, y: 420 };
 
@@ -2178,7 +2200,7 @@ const TESTES = {
       await tocar('#btnCamada', 'Camadas'); await tocar('#modes [data-m=iri]', 'camada IRI'); if (await pg.isVisible('#campop')) await tocar('#camFechar', 'fechar Camadas');
       assert.equal(await estadoApp('E => E.mode'), 'iri'); await respondem('depois da camada');
       // 3. Ir para km
-      await pg.fill('#gokm', '170+500'); await tocar('#goBtn', 'Ir'); await pg.waitForTimeout(1200); await respondem('depois do km');
+      await tocar('#gokm', 'lupa'); await pg.fill('#gokm', '170+500'); await tocar('#goBtn', 'Ir'); await pg.waitForTimeout(1200); await respondem('depois do km');
       ponto = await centrarNaFaixa(pg, 0, 300, 1); // um ponto sobre a pista para a pressão
       // 4. pressão abre o menu; Escape fecha
       await pressionar(ponto.x, ponto.y, 850);
@@ -2771,6 +2793,7 @@ const TESTES = {
       });
       for (const [w, h] of [[1366, 768], [1024, 768], [820, 1180], [480, 900]]) {
         await pg.setViewportSize({ width: w, height: h });
+        await pg.waitForTimeout(200); // o painel fecha quando a tela vira celular
         if (await pg.isVisible('#cfgClose')) await pg.click('#cfgClose'); await abrirCfg(pg);
         await pg.click('#cfgTabs [data-ct=lim]');
         await pg.waitForTimeout(300);

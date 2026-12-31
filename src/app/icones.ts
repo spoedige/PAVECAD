@@ -7,6 +7,7 @@ export const grande = (ic: string) => ic.replace('class="i"', 'class="i i-g"');
 export const IC = {
   // Navegação e janelas
   prev: svg('<path d="M15 5l-7 7 7 7"/>'),
+  cima: svg('<path d=\"M6 15l6-6 6 6\"/>'),
   next: svg('<path d="M9 5l7 7-7 7"/>'),
   up: svg('<path d="M6 15l6-6 6 6"/>'),
   ir: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),

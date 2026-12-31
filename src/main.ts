@@ -22,7 +22,7 @@ import { abrirArquivos, abrirLidas, carregarConfig, restaurarProjetos } from './
 import { abrirConfig, atualizarAviso, configAberta, initConfig } from './app/config';
 import { aoMudarAparencia, focarAjustes, modosVisiveis, mostrarAjustesDePlanilha, renderAll, renderSeg, setField, setMode, setTab, syncBaseSeg } from './app/paineis';
 import { blocosDoUnifilar, drawUni, lacunasDoUnifilar, planilhasDoUnifilar, initUnifilar } from './app/unifilar';
-import { ehCelular, initLayout, painelAberto, setFolhaCheia, setPainel } from './app/layout';
+import { ehCelular, initLayout, painelAberto, quandoFichaCrescer, setFolhaCheia, setPainel } from './app/layout';
 import { iniciarAparencia, solForte } from './app/aparencia';
 import { alternarAba } from './app/painel';
 import { conferir } from './app/vistoria';
@@ -74,7 +74,9 @@ document.querySelectorAll<HTMLButtonElement>('#base button').forEach((b) =>
 document.querySelectorAll<HTMLButtonElement>('#nitidez button').forEach((b) => b.addEventListener('click', () => setNitidez(b.dataset.n as 'maxima' | 'segura')));
 $('#btnGps').addEventListener('click', () => void gpsToggle());
 $('#btnOverview').addEventListener('click', () => fitAll());
-$('#goBtn').addEventListener('click', () => { const v = $<HTMLInputElement>('#gokm').value; if (v.trim()) goLabel(v); });
+$('#goBtn').addEventListener('pointerdown', (e) => e.preventDefault()); // o campo não perde o foco: no celular ele encolheria antes do toque valer
+$('#goBtn').addEventListener('click', () => { const v = $<HTMLInputElement>('#gokm').value; if (v.trim()) { goLabel(v); $('#gokm').blur(); } });
+$('#gokm').addEventListener('focus', () => $<HTMLInputElement>('#gokm').select());
 $('#gokm').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('#goBtn').click(); (e.target as HTMLElement).blur(); } });
 
 /* ---- lista de atalhos ---- */
@@ -135,9 +137,11 @@ function manterSelecaoAVista() {
     const m = getMap(), p = E.sel && E.P.find((x) => x.id === E.sel!.pid);
     if (!p || !E.sel || m.isMoving()) return;
     const r = p.rows[E.sel.row], q = m.project([r.lon, r.lat]), c = m.getContainer();
-    if (q.x < 40 || q.x > c.clientWidth - 80 || q.y < 70 || q.y > c.clientHeight - 30) m.easeTo({ center: [r.lon, r.lat], duration: 300 });
+    if (q.x < 40 || q.x > c.clientWidth - 80 || q.y < 70 || q.y > c.clientHeight - 80) m.easeTo({ center: [r.lon, r.lat], duration: 300 });
   }, 80);
 }
+
+quandoFichaCrescer(manterSelecaoAVista);
 
 /* ---- ganchos entre mapa e painéis ---- */
 H.onSelect = (opt) => {

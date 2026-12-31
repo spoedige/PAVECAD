@@ -15,7 +15,7 @@ import { lerBackupZip, restaurarBackup } from './backup';
 import { abrirPainelNaAba } from './painel';
 import { bindItensNotas, itemNotaHtml } from './notasItens';
 import { conferidos, desenharVistoria, htmlVistoria, ligarVistoria, reposicionarConferencias } from './vistoria';
-import { setPainel, ehCelular } from './layout';
+import { setPainel, ehCelular, sincronizarNav } from './layout';
 import { atualizarContadorNotas } from './pinoNotas';
 import { $, cssv, esc, fmt, syncSeg, toast } from './ui';
 
@@ -405,10 +405,17 @@ function ocorrenciasHtml(): string {
   return `<div><div class="sect">Ocorrências</div>${filtroHtml}${visiveis.map((g) => g.html).join('')}${alternar}<p class="note" style="margin-top:7px">Notas de campo e pontos reconstruídos pelo km quando a coordenada da planilha estava repetida, saltando ou retrocedendo. A planilha original não muda. O mesmo resumo está no log da planilha, em Projetos.</p></div>`;
 }
 
+/** Celular: a nota nova nasceu do mapa ou do trecho, então é para lá que se volta. */
+function voltarAoMapa(nova: boolean) {
+  if (!nova || !ehCelular()) return;
+  if (E.sel) abrirPainelNaAba('seg'); else setPainel(false);
+}
+
 export function renderNotes() {
   const el = document.getElementById('t-notas');
   if (!el) return;
   const ed = E.editing;
+  sincronizarNav(); // no celular, a nota em edição vira ficha
   const form = ed ? `<div class="list"><div class="note-card">
       <div class="sect" style="margin:0">${ed.isNew ? 'Nova nota' : 'Editar nota'} · ${noteSummary(ed)}</div>
       ${ed.loc ? `<div class="chips"><span class="chip">${esc(locDe(ed.loc).name)} · km ${esc(locDe(ed.loc).km)} · ${ed.loc.lane ? 'Fx ' + ed.loc.lane : 'Acost.'}</span></div>` : '<p class="note">Fora dos trechos carregados.</p>'}
@@ -438,9 +445,9 @@ export function renderNotes() {
       if (ix >= 0) E.notes[ix] = n; else E.notes.push(n);
       db.gravar('notes', n);
       E.editing = null;
-      refreshNotesLayer(); renderNotes(); toast('Nota salva');
+      refreshNotesLayer(); renderNotes(); voltarAoMapa(!!ed.isNew); toast('Nota salva');
     };
-    $('#nCancel').onclick = () => { E.editing = null; refreshNotesLayer(); renderNotes(); };
+    $('#nCancel').onclick = () => { E.editing = null; refreshNotesLayer(); renderNotes(); voltarAoMapa(!!ed.isNew); };
     const dl = document.getElementById('nDel');
     if (dl) dl.onclick = () => { E.notes = E.notes.filter((x) => x.id !== ed.id); db.apagar('notes', ed.id); E.editing = null; refreshNotesLayer(); renderNotes(); toast('Nota excluída'); };
   }

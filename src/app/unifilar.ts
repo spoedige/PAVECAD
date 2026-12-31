@@ -95,7 +95,7 @@ export function drawUni() {
   const visH = compacto ? 40 : Math.max(60, Math.min(chH, Math.floor(innerHeight * (expandido ? 0.85 : FRACAO_MAX)) - MOLDURA));
   wrap.style.height = visH + 'px';
   cv.style.height = chH + 'px';
-  const target = compacto ? (innerHeight < 700 ? 64 : 72) : visH + MOLDURA;
+  const target = compacto ? 64 : visH + MOLDURA;
   if (root.style.getPropertyValue('--uni-h') !== target + 'px') root.style.setProperty('--uni-h', target + 'px');
   const hov = document.getElementById('unihover');
   if (hov) hov.style.height = chH + 'px';

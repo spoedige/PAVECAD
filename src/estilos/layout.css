@@ -7,8 +7,8 @@
   --nav-w:calc(84px + var(--sl));--nav-h:0px;--painel-w:360px;--topo-h:60px;--uni-h:190px;--folha-h:0px;--esq:var(--nav-w)}
 html.painel-aberto{--esq:calc(var(--nav-w) + var(--painel-w))}
 html.celular{--nav-w:0px;--nav-h:calc(60px + var(--sb));--esq:0px;--topo-h:0px}
-html.celular.painel-aberto{--folha-h:45vh}
-@supports (height:1dvh){html.celular.painel-aberto{--folha-h:45dvh}}
+html.celular.painel-aberto{--folha-h:42vh}
+@supports (height:1dvh){html.celular.painel-aberto{--folha-h:42dvh}}
 html.celular.deitado{--nav-w:calc(68px + var(--sl));--nav-h:0px;--painel-w:320px;--folha-h:0px;--esq:var(--nav-w)}
 html.celular.deitado.painel-aberto{--esq:calc(var(--nav-w) + var(--painel-w))}
 
@@ -235,15 +235,6 @@ html.celular.deitado .topo{right:auto;width:min(430px,calc(100% - var(--esq) - 1
 html.celular .gav-uni{position:relative}
 html.celular .gav-uni::after{content:'';position:absolute;inset:-12px}
 @media (pointer:coarse){#btnAjuda{display:none}}
-/* celular baixo, em pé: o mapa fica com 70% da tela ou mais */
-@media (max-height:699px){
-  html.celular .uni:not(.expandido){padding:0 12px 2px}
-  html.celular:not(.deitado){--nav-h:calc(56px + var(--sb))}
-  html.celular:not(.deitado) .nav button{min-height:48px}
-  html.celular .topo{height:44px}
-  html.celular .topo .search,html.celular .topo .pillbtn{height:44px;min-height:44px}
-  html.celular .ctl>button{width:44px;height:44px}
-}
 html.celular .uni.expandido #uniToggle{position:absolute;top:8px;right:12px}
 html.celular .uni.expandido .uni-h>b{flex-basis:100%;line-height:36px}
 html.vazio .avisos .dica{display:none}
@@ -261,14 +252,76 @@ html.folha-cheia .ctl,html.folha-cheia .uni,html.folha-cheia .campop{visibility:
 .dash-resumo{margin-bottom:14px}.dash-resumo .pbar{margin-top:8px}
 details.rgrp>summary{padding-top:6px;padding-bottom:6px}
 html.vazio .uni{display:none}
-@media (max-height:699px){html.celular.painel-aberto:not(.deitado) #btnOverview{display:none}}
 @media (pointer:coarse){.pc-cor{padding-right:0!important}.pc-cor input{width:44px;height:44px;padding:10px}}
 @media (max-width:1199px){.topo .title{display:none}}
-/* celular baixo com o painel aberto: a faixa do unifilar dá lugar ao painel, para Confere aparecer sem rolar */
-@media (max-height:699px){
-  html.celular.painel-aberto:not(.deitado){--folha-h:calc(45vh + 64px)}
-  html.celular.painel-aberto:not(.deitado) .uni:not(.expandido){display:none}
-  html.celular.painel-aberto:not(.deitado) .stage{bottom:calc(var(--nav-h) + var(--folha-h))}
-  html.celular .inspector .tabbody{padding-top:8px}
-}
-@media (max-height:699px){html.celular #t-seg .lead span+span{display:none}}
+
+/* ---- celular: o mapa em primeiro lugar ---- */
+html.celular:not(.deitado){--nav-h:calc(52px + var(--sb))}
+html.celular:not(.deitado) .nav{padding-top:2px;padding-bottom:calc(2px + var(--sb))}
+html.celular:not(.deitado) .nav button{min-height:48px;font-size:13px;gap:1px}
+html.celular .uni:not(.expandido){padding:0 12px 2px}
+html.celular .gav-txt{font-size:14px}
+html.celular .topo{height:44px;justify-content:space-between}
+html.celular .topo .search,html.celular .topo .pillbtn{height:44px;min-height:44px}
+html.celular .ctl>button{width:44px;height:44px}
+html.celular .avisos{top:calc(max(8px,var(--st)) + 50px)}
+/* a busca é só a lupa até ser tocada */
+html.celular .search{position:relative;transition:none}
+html.celular .search:not(:focus-within){flex:0 0 44px;width:44px;padding:0;justify-content:center;color:var(--ink)}
+html.celular .search:not(:focus-within) input{position:absolute;inset:-1px;width:44px;margin:0;opacity:0;cursor:pointer}
+html.celular .search:not(:focus-within) .go{display:none}
+/* o balão do trecho é do mouse: no toque o painel já diz o mesmo */
+html.celular .tip{display:none!important}
+@media (hover:none){.tip{display:none!important}}
+/* com o painel aberto, a faixa do unifilar e o "ver tudo" saem de cena */
+html.celular.painel-aberto:not(.deitado) .uni:not(.expandido),html.celular.painel-aberto:not(.deitado) #btnOverview{display:none}
+html.celular.painel-aberto:not(.deitado) .stage{bottom:calc(var(--nav-h) + var(--folha-h))}
+
+/* ---- ficha do trecho: três linhas ---- */
+.so-ficha{display:none!important}
+html.ficha .so-ficha{display:block!important}
+html.ficha .iconbtn.so-ficha{display:grid!important}
+html:is(.ficha,.ficha-nota) .inspector{height:auto!important;max-height:55vh}
+html:is(.ficha,.ficha-nota) .ihead{height:14px!important;border:0}
+html:is(.ficha,.ficha-nota) .ihead h2{display:none}
+html:is(.ficha,.ficha-nota) .ihead .iconbtn{position:absolute;z-index:1;right:4px;top:12px}
+html:is(.ficha,.ficha-nota) .inspector .tabbody{padding:0 12px 8px}
+html.ficha #t-seg{gap:8px}
+html.ficha #t-seg>*:not(.shead):not(.sol):not(.estado):not(.acoes):not(.alcance):not(.troca):not(.empty){display:none}
+html.ficha #t-seg .lead,html.ficha #sCopy,html.ficha #sAlc,html.ficha .alcance:not(:has(.passo)){display:none!important}
+html.ficha .shead{align-items:center;height:42px;padding-right:36px}
+html.ficha #t-seg .h1{font-size:19px;line-height:1.2;margin:0}
+html.ficha .shead p.so-ficha{margin:0;font-size:14px;line-height:1.25;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.ficha .sbtns .iconbtn{width:44px}
+html.ficha .sol{gap:10px;padding:0;border:0;background:none;min-height:44px}
+html.ficha .sol>.sw{width:26px;height:26px;flex:none}
+html.ficha .sol>div{flex:1;min-width:0}
+html.ficha .sol b,html.ficha .sol span.num{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.ficha .sol b{font-size:16px}
+html.ficha .sol span.num{display:block;font-size:14px;line-height:1.3}
+html.ficha .sol span.num br{display:none}
+html.ficha .sol .btn{flex:none;min-height:44px;font-size:14px;padding:0 10px}
+html.ficha .acoes .pillbtn{min-height:44px}
+html.ficha .estado{padding:0 0 0 10px}
+html.ficha i.so-ficha{display:inline!important;font-style:normal}
+.sol i.area{font-style:normal}
+html.ficha .sol i.area,html.ficha .troca .sect{display:none}
+html.celular.painel-aberto:not(.deitado):not(.folha-cheia) .toast-acao{bottom:calc(var(--nav-h) + var(--folha-h) + 12px)!important}
+/* escolhendo a nova solução: some o que não é a escolha */
+html.ficha #t-seg:has(.troca)>:is(.sol,.alcance,.estado){display:none}
+html.ficha .troca{gap:8px}
+html.ficha .troca .list{display:grid;grid-template-columns:1fr 1fr;max-height:158px;overflow-y:auto;overscroll-behavior:contain}
+html.ficha .troca .list button.row{min-height:44px;padding:0 10px;font-size:14px;line-height:1.15}
+
+/* ---- ficha da nota ---- */
+html.ficha-nota #t-notas>*:not(:first-child),html.ficha-nota .note-card>.sect{display:none}
+html.ficha-nota .list,html.ficha-nota .note-card{border:0;background:none;padding:0}
+html.ficha-nota .note-card{gap:8px;display:flex;flex-direction:column}
+html.ficha-nota .note-card>.chips,html.ficha-nota .note-card>.note{min-height:42px;align-items:center;padding-right:44px}
+html.ficha-nota .note-card .chip{padding:0;border:0;background:none;font-weight:600;font-size:16px}
+html.ficha-nota #catSeg{align-self:stretch!important;display:flex}
+html.ficha-nota #catSeg button{flex:1 1 auto;padding:0 6px;font-size:14px}
+html.ficha-nota #noteText{height:64px;min-height:64px;font-size:16px}
+html.ficha-nota .photos:empty{display:none}
+html.ficha-nota .note-card .btns{display:flex;gap:8px}
+html.ficha-nota .note-card .btns .btn{flex:1;min-height:44px}
