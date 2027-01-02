@@ -1,0 +1,30 @@
+/* Retorno de toque e transições curtas. A gaveta do celular anda por app/gaveta.ts.
+   "Reduzir movimento" do aparelho desliga tudo (regra em app.css). Sombra nunca é animada. */
+.pillbtn,.btn,.iconbtn,.tbtn,.chipbtn,.xchip,.ctl>button,.nav button,.navpop button,.opcoes button,.legenda li button,.focusbar button,.gpschip button,.search .go,button.row{
+  transition:scale .12s ease-out,background-color .15s ease-out,color .15s ease-out,border-color .15s ease-out,opacity .15s ease-out}
+:is(.pillbtn,.btn,.iconbtn,.tbtn,.chipbtn,.xchip,.ctl>button,.nav button,.opcoes button,.focusbar button,.gpschip button,.search .go):active:not([disabled]){scale:.97}
+:is(.btn:not(.p),.iconbtn,.tbtn,.chipbtn,.xchip,.navpop button,button.row):active:not([disabled]){background-color:var(--fill2)}
+.pillbtn:not(.primary):active:not([disabled]){background-color:var(--pri2)}
+.pillbtn.primary:active:not([disabled]){background-color:color-mix(in srgb,var(--pri) 82%,#000)}
+/* faixa da seção e roda de campo: só a cor muda, o alvo fica do mesmo tamanho */
+.xs button,.nr-op{transition:filter .12s ease-out}
+.xs button:active,.nr-op:active:not([disabled]){filter:brightness(.85)}
+
+/* troca de aba */
+@keyframes surge{from{opacity:0}}
+.inspector .tabbody{animation:surge .12s ease-out}
+
+/* Camadas e o menu Mais: entram e saem. O [hidden] só tira da tela no fim da saída. */
+.campop,.navpop{transition:opacity .15s ease-out,translate .15s ease-out,display .15s allow-discrete}
+.campop[hidden],.navpop[hidden]{opacity:0;pointer-events:none}
+.campop[hidden]{translate:0 -8px}
+.navpop[hidden]{translate:0 8px}
+@starting-style{.campop,.navpop{opacity:0}.campop{translate:0 -8px}.navpop{translate:0 8px}}
+
+/* unifilar aberto na tela toda do celular */
+@keyframes sobe{from{opacity:0;translate:0 24px}}
+html.celular .uni.expandido{animation:sobe .18s ease-out}
+html.celular .uni:not(.expandido){animation:surge .15s ease-out}
+
+/* seções que abrem e fecham */
+details[open]>:not(summary){animation:surge .15s ease-out}

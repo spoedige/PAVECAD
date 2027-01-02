@@ -7,6 +7,7 @@ import './estilos/temas.css';
 import './estilos/app.css';
 import './estilos/config.css';
 import './estilos/layout.css';
+import './estilos/movimento.css';
 import { E, H } from './app/estado';
 import {
   marcosInfo, alignToRoad, applyLayers, clearSel, fitAll, getMap, goLabel, initMap, select, setBase, setNitidez, stepSel, syncNitidezUi, updateStakes,
@@ -22,7 +23,7 @@ import { abrirArquivos, abrirLidas, carregarConfig, restaurarProjetos } from './
 import { abrirConfig, atualizarAviso, configAberta, initConfig } from './app/config';
 import { aoMudarAparencia, focarAjustes, modosVisiveis, mostrarAjustesDePlanilha, renderAll, renderSeg, setField, setMode, setTab, syncBaseSeg } from './app/paineis';
 import { blocosDoUnifilar, drawUni, lacunasDoUnifilar, planilhasDoUnifilar, initUnifilar } from './app/unifilar';
-import { ehCelular, initLayout, painelAberto, quandoFichaCrescer, setFolhaCheia, setPainel } from './app/layout';
+import { ehCelular, folhaCheia, initLayout, painelAberto, quandoFichaCrescer, setFolhaCheia, setPainel } from './app/layout';
 import { iniciarAparencia, solForte } from './app/aparencia';
 import { alternarAba } from './app/painel';
 import { conferir } from './app/vistoria';
@@ -147,10 +148,10 @@ quandoFichaCrescer(manterSelecaoAVista);
 H.onSelect = (opt) => {
   if (E.sel) focarAjustes(E.sel.pid);
   // escolher um trecho abre o painel; no celular, "Ir para km" (semGaveta) deixa o mapa livre
-  const abre = !!E.sel && !!opt.tab && !opt.semGaveta;
+  const abre = !!E.sel && !!opt.tab && !opt.semGaveta, jaAberto = painelAberto() && E.tab === 'seg' && !folhaCheia();
   renderSeg();
   if (opt.tab) setTab('seg');
-  if (abre && (!painelAberto() || ehCelular())) { setPainel(true, false); if (ehCelular()) setFolhaCheia(false); manterSelecaoAVista(); }
+  if (abre && (!painelAberto() || ehCelular())) { setPainel(true, false); if (ehCelular() && !jaAberto) setFolhaCheia(false); manterSelecaoAVista(); }
   drawUni();
 };
 H.onClick = onToolClick;

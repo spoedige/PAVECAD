@@ -7,8 +7,6 @@
   --nav-w:calc(84px + var(--sl));--nav-h:0px;--painel-w:360px;--topo-h:60px;--uni-h:190px;--folha-h:0px;--esq:var(--nav-w)}
 html.painel-aberto{--esq:calc(var(--nav-w) + var(--painel-w))}
 html.celular{--nav-w:0px;--nav-h:calc(60px + var(--sb));--esq:0px;--topo-h:0px}
-html.celular.painel-aberto{--folha-h:42vh}
-@supports (height:1dvh){html.celular.painel-aberto{--folha-h:42dvh}}
 html.celular.deitado{--nav-w:calc(68px + var(--sl));--nav-h:0px;--painel-w:320px;--folha-h:0px;--esq:var(--nav-w)}
 html.celular.deitado.painel-aberto{--esq:calc(var(--nav-w) + var(--painel-w))}
 
@@ -52,8 +50,12 @@ html:not(.painel-aberto) .inspector{display:none}
 .shead>div:first-child{flex:1;min-width:0}
 .sbtns{display:flex;flex:none}
 .sbtns .iconbtn{width:44px;height:44px;background:none;color:var(--ink)}
-html.celular:not(.deitado) .inspector{left:0;right:0;top:auto;width:auto;bottom:var(--nav-h);height:var(--folha-h);border-right:0;border-top:var(--bw) solid var(--lin)}
-html.celular.folha-cheia:not(.deitado) .inspector{height:calc(100% - var(--nav-h) - 56px - var(--st));z-index:11;border-radius:16px 16px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.25)}
+html.celular:not(.deitado) .inspector{left:0;right:0;top:auto;width:auto;bottom:var(--nav-h);height:var(--folha-px,0px);overflow:hidden;will-change:transform;border-right:0;border-top:var(--bw) solid var(--lin)}
+html.celular:is(.folha-alta,.gaveta-solta):not(.deitado) .inspector{border-radius:16px 16px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.25)}
+html.celular.gaveta-solta:not(.deitado) .stage{bottom:var(--nav-h)!important}
+html.celular .shead,html.gaveta-justa .tabbody{touch-action:none}
+html.gaveta-justa .tabbody{overflow:hidden}
+html.gaveta-justa .troca .list{touch-action:pan-y}
 html.celular:not(.deitado) .ihead{height:52px;padding-left:16px;touch-action:none;user-select:none;-webkit-user-select:none}
 html.celular:not(.deitado) .ihead h2{font-size:18px}
 html.celular:not(.deitado) .grip{display:block;position:absolute;left:50%;top:0;width:88px;height:44px;margin-left:-44px;padding:0;border:0;background:none}
@@ -248,7 +250,7 @@ html.vazio .avisos .dica{display:none}
 }
 .nitidez button,.nitidez .seg button{min-height:44px}
 /* folha em tela cheia: o que fica atrás dela sai também do teclado e do leitor de tela */
-html.folha-cheia .ctl,html.folha-cheia .uni,html.folha-cheia .campop{visibility:hidden}
+html.folha-alta .ctl,html.folha-alta .uni,html.folha-alta .campop{visibility:hidden}
 .dash-resumo{margin-bottom:14px}.dash-resumo .pbar{margin-top:8px}
 details.rgrp>summary{padding-top:6px;padding-bottom:6px}
 html.vazio .uni{display:none}
@@ -281,15 +283,17 @@ html.celular.painel-aberto:not(.deitado) .stage{bottom:calc(var(--nav-h) + var(-
 .so-ficha{display:none!important}
 html.ficha .so-ficha{display:block!important}
 html.ficha .iconbtn.so-ficha{display:grid!important}
-html:is(.ficha,.ficha-nota) .inspector{height:auto!important;max-height:55vh}
 html:is(.ficha,.ficha-nota) .ihead{height:14px!important;border:0}
+html:is(.ficha,.ficha-nota) .ihead .grip{z-index:2;height:24px;width:60px;margin-left:-30px}
+html:is(.ficha,.ficha-nota) .ihead .grip::before{left:8px;right:8px}
 html:is(.ficha,.ficha-nota) .ihead h2{display:none}
-html:is(.ficha,.ficha-nota) .ihead .iconbtn{position:absolute;z-index:1;right:4px;top:12px}
+html:is(.ficha,.ficha-nota) .ihead .iconbtn{position:absolute;z-index:2;right:4px;top:12px}
 html:is(.ficha,.ficha-nota) .inspector .tabbody{padding:0 12px 8px}
 html.ficha #t-seg{gap:8px}
-html.ficha #t-seg>*:not(.shead):not(.sol):not(.estado):not(.acoes):not(.alcance):not(.troca):not(.empty){display:none}
-html.ficha #t-seg .lead,html.ficha #sCopy,html.ficha #sAlc,html.ficha .alcance:not(:has(.passo)){display:none!important}
-html.ficha .shead{align-items:center;height:42px;padding-right:36px}
+html.erguida #sMais{display:none!important}
+html.ficha .so-ficha.mais{margin:4px 0 0;color:var(--mut);font-size:14px}
+html.ficha #t-seg .lead,html.ficha:not(.erguida) #sCopy,html.ficha #sAlc,html.ficha .alcance:not(:has(.passo)){display:none!important}
+html.ficha .shead{align-items:center;height:42px;flex:none;padding-right:36px;position:sticky;top:0;z-index:1;background:var(--bg);user-select:none;-webkit-user-select:none}
 html.ficha #t-seg .h1{font-size:19px;line-height:1.2;margin:0}
 html.ficha .shead p.so-ficha{margin:0;font-size:14px;line-height:1.25;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html.ficha .sbtns .iconbtn{width:44px}
@@ -306,7 +310,7 @@ html.ficha .estado{padding:0 0 0 10px}
 html.ficha i.so-ficha{display:inline!important;font-style:normal}
 .sol i.area{font-style:normal}
 html.ficha .sol i.area,html.ficha .troca .sect{display:none}
-html.celular.painel-aberto:not(.deitado):not(.folha-cheia) .toast-acao{bottom:calc(var(--nav-h) + var(--folha-h) + 12px)!important}
+html.celular.painel-aberto:not(.deitado):not(.folha-alta) .toast-acao{bottom:calc(var(--nav-h) + var(--folha-h) + 12px)!important}
 /* escolhendo a nova solução: some o que não é a escolha */
 html.ficha #t-seg:has(.troca)>:is(.sol,.alcance,.estado){display:none}
 html.ficha .troca{gap:8px}
@@ -314,8 +318,8 @@ html.ficha .troca .list{display:grid;grid-template-columns:1fr 1fr;max-height:15
 html.ficha .troca .list button.row{min-height:44px;padding:0 10px;font-size:14px;line-height:1.15}
 
 /* ---- ficha da nota ---- */
-html.ficha-nota #t-notas>*:not(:first-child),html.ficha-nota .note-card>.sect{display:none}
-html.ficha-nota .list,html.ficha-nota .note-card{border:0;background:none;padding:0}
+html.ficha-nota .note-card>.sect{display:none}
+html.ficha-nota #t-notas>.list:first-child,html.ficha-nota #t-notas>.list:first-child>.note-card{border:0;background:none;padding:0}
 html.ficha-nota .note-card{gap:8px;display:flex;flex-direction:column}
 html.ficha-nota .note-card>.chips,html.ficha-nota .note-card>.note{min-height:42px;align-items:center;padding-right:44px}
 html.ficha-nota .note-card .chip{padding:0;border:0;background:none;font-weight:600;font-size:16px}

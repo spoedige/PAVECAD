@@ -241,6 +241,7 @@ export function renderSeg() {
         <p class="lead num"><span>${esc(projName(p))}</span><span>hod. ${fmt(kmVis(r.hod), 3)} km${r.obs || r.platform ? ' · ' + [r.obs, r.platform].filter(Boolean).map(esc).join(' · ') : ''}</span></p></div>
       <div class="sbtns"><button class="iconbtn" id="sPrev" aria-label="Segmento anterior" title="Anterior (←)">${IC.prev}</button><button class="iconbtn" id="sNext" aria-label="Próximo segmento" title="Próximo (→)">${IC.next}</button><button class="iconbtn so-ficha" id="sMais" aria-label="Ver todos os dados do trecho" title="Ver todos os dados">${IC.up}</button><button class="iconbtn" id="sCopy" aria-label="Copiar localização" title="Copiar localização">${IC.copy}</button></div></div>
     ${htmlAcoes()}
+    <p class="so-ficha mais num">hod. ${fmt(kmVis(r.hod), 3)} km${r.obs || r.platform ? ' · ' + [r.obs, r.platform].filter(Boolean).map(esc).join(' · ') : ''}</p>
     <div><div class="xs" role="group" aria-label="Seção a partir da coordenada: escolha a faixa" title="Seção a partir da coordenada. Setas para cima e para baixo trocam de faixa">${xs}</div><div class="xsticks num">${xt}</div></div>
     ${isSh || !L ? '' : plan
       ? `<div class="params">${param('iri')}${param('atr', 'Flecha')}${param('igg')}${param('fc2')}${param('fc3')}</div>`

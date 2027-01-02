@@ -111,7 +111,7 @@ const TESTES = {
       await pg.click('#btnCamada'); await pg.waitForTimeout(200);
       assert.deepEqual(await conflitos(pg), [], 'Camadas dentro da tela');
       await pg.keyboard.press('Escape');
-      assert.equal(await pg.isVisible('#campop'), false, 'Esc fecha Camadas');
+      await pg.waitForTimeout(250); assert.equal(await pg.isVisible('#campop'), false, 'Esc fecha Camadas');
     }],
     ['menu: painel aberto, aba, paleta e tema voltam ao recarregar; Placa é a paleta inicial', ['1366x768'], async (pg) => {
       const raiz = () => pg.evaluate(() => { const d = document.documentElement; return [d.dataset.paleta, d.dataset.theme ?? '', d.dataset.contrast ?? '']; });
@@ -156,6 +156,39 @@ const TESTES = {
       assert.equal(await pg.isVisible('#sConf'), true, 'depois de salvar, volta ao trecho');
       await pg.click('#sMais'); await pg.waitForTimeout(300);
       assert.equal(await pg.isVisible('#t-seg .params'), true, 'a seta mostra os parâmetros');
+    }],
+    ['celular: a gaveta acompanha o dedo, para onde solta, segue o impulso, pode ser segurada no meio e fecha; o mapa só muda de tamanho quando ela para', ['cel-360x640', 'cel-412x915'], async (pg, { ctx }) => {
+      if (await pg.isVisible('#zoomnoteOk')) await pg.click('#zoomnoteOk');
+      const cdp = await ctx.newCDPSession(pg);
+      const T = (type, y, t) => cdp.send('Input.dispatchTouchEvent', { type, timestamp: t / 1000, touchPoints: type === 'touchEnd' ? [] : [{ x: 120, y, id: 1 }] });
+      const est = () => pg.evaluate(() => { const i = document.querySelector('#inspector').getBoundingClientRect(), n = document.querySelector('.nav').getBoundingClientRect(); return { h: i.height ? n.top - i.top : 0, mapa: document.querySelector('#map').clientHeight, solta: document.documentElement.classList.contains('gaveta-solta') }; });
+      const alca = () => pg.evaluate(() => document.querySelector('#ihead').getBoundingClientRect().top + 7);
+      /** Arrasta dy px (negativo sobe); espera: tempo parado antes de soltar, no relógio do toque. */
+      const arrastar = async (dy, { passos = 6, ms = 12, espera = 0, soltar = true } = {}) => {
+        const y = await alca(), t0 = Date.now(); let t = t0;
+        await T('touchStart', y, t);
+        await T('touchMove', y + Math.sign(dy) * 6, t += ms); // os 6 px em que ainda é toque
+        for (let i = 1; i <= passos; i++) await T('touchMove', y + Math.sign(dy) * 6 + (dy * i) / passos, t += ms);
+        if (soltar) { await T('touchEnd', 0, t + ms + espera); await pg.waitForTimeout(700); }
+      };
+      await pg.evaluate(() => { const { E, map, select } = window.__pavecad, r = E.P[0].rows[320]; map().jumpTo({ center: [r.lon, r.lat], zoom: 18 }); select(E.P[0].id, 320, 2, { tab: true }); });
+      await pg.waitForTimeout(900);
+      const a = await est(); assert.equal(a.solta, false);
+      await arrastar(-90, { soltar: false }); await pg.waitForTimeout(120);
+      const b = await est(); assert.ok(Math.abs(b.h - a.h - 90) <= 2, `segue o dedo: ${a.h} -> ${b.h}`); assert.equal(b.solta, true);
+      await T('touchEnd', 0, Date.now() + 5000); await pg.waitForTimeout(700);
+      const c = await est(); assert.ok(Math.abs(c.h - b.h) <= 2, `para onde soltou: ${b.h} -> ${c.h}`); assert.equal(c.solta, false); assert.ok(c.mapa < a.mapa, 'o mapa se ajusta quando ela para');
+      await arrastar(-80); const d = await est(); assert.ok(d.h > c.h + 120, `impulso para cima passa do dedo: ${c.h} -> ${d.h}`);
+      // segurar durante a animação devolve o controle ao dedo
+      await pg.evaluate(async () => { document.querySelector('#collapse').click(); await null; await null; await null; for (const a of document.querySelector('#inspector').getAnimations()) { a.pause(); a.currentTime = 50; } }); // pausada só enquanto o teste mira
+      await pg.waitForTimeout(100);
+      const y = await alca(), t = Date.now(); await T('touchStart', y, t); await pg.evaluate(() => document.querySelector('#inspector').getAnimations().forEach((a) => a.play())); const e1 = await est(); await pg.waitForTimeout(250); const e2 = await est();
+      assert.ok(e1.h > 0 && e1.h < d.h, 'tocou no meio da descida: ' + e1.h); assert.ok(Math.abs(e1.h - e2.h) <= 1, `fica parada sob o dedo: ${e1.h} -> ${e2.h}`);
+      await T('touchEnd', 0, t + 400); await pg.waitForTimeout(700); assert.equal(await pg.isVisible('#inspector'), false, 'termina de fechar');
+      // da ficha, puxar para baixo fecha
+      await pg.click('#tabs [data-t=seg]'); await pg.waitForTimeout(700); assert.ok(Math.abs((await est()).h - a.h) <= 2, 'reabre na ficha');
+      await arrastar(80, { espera: 400 }); assert.equal(await pg.isVisible('#inspector'), false, 'puxar a ficha para baixo fecha');
+      assert.equal(await pg.evaluate(() => document.documentElement.classList.contains('painel-aberto')), false);
     }],
     ['camadas: interruptor de Trechos conferidos esconde e mostra a linha', ['1366x768'], async (pg) => {
       const v = () => pg.evaluate(() => window.__pavecad.map().getLayoutProperty('vist', 'visibility') ?? 'visible');
@@ -1755,7 +1788,7 @@ const TESTES = {
       assert.equal((await pg.textContent('#camadaNome')).trim(), 'IRI'); assert.equal(await estado(pg, 'E => E.mode'), 'iri');
       // atalho C; tocar fora fecha
       await pg.keyboard.press('c'); await pg.waitForTimeout(200); assert.equal(await pg.isVisible('#modes'), true, 'C abre o menu');
-      await pg.mouse.click(300, 400); await pg.waitForTimeout(200); assert.equal(await pg.isVisible('#modes'), false, 'tocar fora fecha');
+      await pg.mouse.click(300, 400); await pg.waitForSelector('#modes', { state: 'hidden', timeout: 2000 }); assert.equal(await pg.isVisible('#modes'), false, 'tocar fora fecha');
       await modo(pg, 'sol');
     }],
     ['escala sem cartão: linha fina com traços nas pontas e rótulo com contorno; entre 48 e 96 px; fora da busca, do unifilar e dos controles', ['1366x768', 'tablet-h-1024x768'], async (pg) => {

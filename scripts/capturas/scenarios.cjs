@@ -24,7 +24,7 @@ const aba = async (pg, t) => {
   }
   await pg.waitForTimeout(300);
 };
-const fecharPainel = async (pg) => { if (await pg.isVisible('#collapse')) await pg.click('#collapse'); await pg.waitForTimeout(200); };
+const fecharPainel = async (pg) => { if (await pg.isVisible('#collapse')) await pg.click('#collapse'); await pg.waitForFunction(() => !document.documentElement.classList.contains('painel-aberto')); await pg.waitForTimeout(200); };
 /** Telas de configuração: ficam em Ajustes. */
 const abrirCfg = async (pg, t = 'sol') => { await aba(pg, 'aj'); await pg.click(`#ajCfg [data-cfg=${t}]`); await pg.waitForSelector('#cfgTabs'); };
 
