@@ -1340,7 +1340,7 @@ const TESTES = {
         await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(700);
         if (!(await pg.evaluate(() => document.querySelector('#btnGps').getAttribute('aria-pressed') === 'true'))) { await pg.click('#btnGps'); await pg.waitForTimeout(1200); }
         await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true }); document.querySelector('.nr-dica')?.remove(); document.querySelector('#toast')?.classList.remove('on'); });
-        await pg.waitForTimeout(500);
+        await pg.waitForTimeout(500); await pg.waitForFunction(() => !document.documentElement.classList.contains('gaveta-solta'), null, { timeout: 5000 }); // em movimento ela passa por trás do menu
         const r = await pg.evaluate(() => {
           const sel = ['#tabs', '#topo', '#gpschip', '.maplibregl-ctrl-scale', '#ctl', '#inspector', '#unicard', '#propbar'];
           const els = sel.flatMap((q) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility({ opacityProperty: true }) && !e.closest('[inert]') && e.getBoundingClientRect().width > 0).map((e) => ({ q, b: e.getBoundingClientRect(), e })));
