@@ -25,6 +25,8 @@ const OPTS_NOVE = { arquivos: NOVE, projetos: 18 };
 /** Muda a camada do mapa (hoje, pelos botões de modo; depois, pelo chip de camada). */
 const modo = async (pg, m) => { await pg.click('#btnCamada'); await pg.click(`#modes [data-m=${m}]`); await pg.waitForTimeout(150); if (await pg.isVisible('#campop')) await pg.click('#camFechar'); };
 const abrirProjetos = async (pg) => { await aba(pg, 'proj'); if (!(await pg.isVisible('#dashCorpo'))) await pg.click('#pjSeg [data-pj=lista]'); };
+/** Espera a gaveta do celular parar; falha se ela não parar. */
+const gavetaParada = (pg) => pg.waitForFunction(() => !document.documentElement.classList.contains('gaveta-solta'), null, { timeout: 8000 });
 const fecharProjetos = fecharPainel;
 /** Alinhar, geometria e larguras: ficam em Projetos, em "Alinhar e ajustar". */
 const ajPlanilha = async (pg) => { await aba(pg, 'proj'); if (!(await pg.isVisible('#pjAjustes'))) await pg.click('#pjSeg [data-pj=aj]'); await pg.waitForTimeout(150); };
@@ -102,7 +104,7 @@ const TESTES = {
         assert.equal(await estado(pg, 'E => E.tab'), t);
         assert.deepEqual(await conflitos(pg), [], `sem sobreposição em ${t}`);
       }
-      await pg.click('#tabs [data-t=seg]'); await pg.waitForTimeout(300);
+      await pg.click('#tabs [data-t=seg]'); await pg.waitForTimeout(300); await gavetaParada(pg);
       assert.equal(await pg.isVisible('#inspector'), false, 'tocar no item ativo fecha');
       assert.deepEqual(await conflitos(pg), [], 'sem sobreposição com o painel fechado');
       await pg.click('#tabs [data-t=seg]'); await pg.waitForTimeout(300);
@@ -1340,7 +1342,7 @@ const TESTES = {
         await pg.setViewportSize({ width: w, height: h }); await pg.waitForTimeout(700);
         if (!(await pg.evaluate(() => document.querySelector('#btnGps').getAttribute('aria-pressed') === 'true'))) { await pg.click('#btnGps'); await pg.waitForTimeout(1200); }
         await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true }); document.querySelector('.nr-dica')?.remove(); document.querySelector('#toast')?.classList.remove('on'); });
-        await pg.waitForTimeout(500); await pg.waitForFunction(() => !document.documentElement.classList.contains('gaveta-solta'), null, { timeout: 5000 }); // em movimento ela passa por trás do menu
+        await pg.waitForTimeout(500); await gavetaParada(pg); // em movimento ela passa por trás do menu
         const r = await pg.evaluate(() => {
           const sel = ['#tabs', '#topo', '#gpschip', '.maplibregl-ctrl-scale', '#ctl', '#inspector', '#unicard', '#propbar'];
           const els = sel.flatMap((q) => [...document.querySelectorAll(q)].filter((e) => e.checkVisibility({ opacityProperty: true }) && !e.closest('[inert]') && e.getBoundingClientRect().width > 0).map((e) => ({ q, b: e.getBoundingClientRect(), e })));
