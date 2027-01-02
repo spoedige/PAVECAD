@@ -92,7 +92,8 @@ export const notasNovasSemExportar = () => lerNum(CHAVE_NOVAS);
 export const zerarNotasNovas = () => gravarNum(CHAVE_NOVAS, 0);
 const contarNova = (d: number) => gravarNum(CHAVE_NOVAS, Math.max(0, notasNovasSemExportar() + d));
 
-const stage = () => document.querySelector<HTMLElement>('.stage')!;
+/** As rodas usam a tela inteira, não só a área do mapa: com o painel aberto no celular elas não caberiam. */
+const stage = () => document.body;
 const relativo = (cx: number, cy: number) => { const r = stage().getBoundingClientRect(); return { x: cx - r.left, y: cy - r.top }; };
 const area = () => { const r = stage().getBoundingClientRect(); return { w: r.width, h: r.height }; };
 const vibrar = (ms: number) => { try { navigator.vibrate?.(ms); } catch { /* sem vibração */ } };
@@ -857,7 +858,7 @@ function mostrarDicaSePreciso() {
     d.className = 'glass dica nr-dica'; d.setAttribute('role', 'status');
     d.innerHTML = '<span>Segure no mapa para anotar</span><button type="button" class="btn p">Entendi</button>';
     d.querySelector('button')!.addEventListener('click', () => { d.remove(); try { localStorage.setItem(CHAVE_DICA, '1'); } catch { /* sem storage */ } });
-    (ehCelular() ? stage() : document.querySelector('.leftcol') ?? stage()).appendChild(d);
+    (document.querySelector('.avisos') ?? stage()).appendChild(d);
   };
   const iv = setInterval(tentar, 1500);
 }

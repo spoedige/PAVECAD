@@ -5,21 +5,28 @@ const irParaKm = async (pg, km, espera = 3000) => {
   await pg.waitForTimeout(espera);
   await pg.evaluate(() => document.activeElement && document.activeElement.blur());
 };
-/** Escolhe a base do mapa. A escolha fica na gaveta do mapa (botão ⋯): abre, clica e fecha de novo se foi ela quem abriu. */
-const escolherBase = async (pg, b) => {
-  const abriu = !(await pg.isVisible('#base'));
-  if (abriu) { await pg.click('#btnMore'); await pg.waitForTimeout(250); }
-  await pg.click(`#base [data-b=${b}]`);
-  if (abriu) { await pg.click('#btnMore'); await pg.waitForTimeout(250); }
+/** Abre o painel Camadas, faz a escolha e fecha de novo se foi ela quem abriu. */
+const nasCamadas = async (pg, sel) => {
+  const abriu = !(await pg.isVisible('#campop'));
+  if (abriu) { await pg.click('#btnCamada'); await pg.waitForTimeout(150); }
+  await pg.click(sel);
+  await pg.waitForTimeout(150);
+  if (abriu && await pg.isVisible('#campop')) { await pg.click('#camFechar'); await pg.waitForTimeout(100); }
 };
-/** Escolhe a nitidez do satélite (maxima ou segura) na gaveta do mapa. */
-const escolherNitidez = async (pg, n) => {
-  const abriu = !(await pg.isVisible('#nitidez'));
-  if (abriu) { await pg.click('#btnMore'); await pg.waitForTimeout(250); }
-  await pg.click(`#nitidez [data-n=${n}]`);
-  if (abriu) { await pg.click('#btnMore'); await pg.waitForTimeout(250); }
+const escolherBase = (pg, b) => nasCamadas(pg, `#base [data-b=${b}]`);
+/** Escolhe a nitidez do satélite (maxima ou segura). */
+const escolherNitidez = (pg, n) => nasCamadas(pg, `#nitidez [data-n=${n}]`);
+/** Abre o painel na aba pedida. O item já ativo não é tocado de novo (tocar nele fecha o painel). */
+const aba = async (pg, t) => {
+  if (!(await pg.evaluate((x) => window.__pavecad.E.tab === x && document.documentElement.classList.contains('painel-aberto'), t))) {
+    if (await pg.isVisible(`#tabs [data-t=${t}]`)) await pg.click(`#tabs [data-t=${t}]`);
+    else { await pg.click('#btnMais'); await pg.click(`#navpop [data-ir=${t}]`); }
+  }
+  await pg.waitForTimeout(300);
 };
-const aba = async (pg, t) => { await pg.click(`#tabs [data-t=${t}]`); await pg.waitForTimeout(300); };
+const fecharPainel = async (pg) => { if (await pg.isVisible('#collapse')) await pg.click('#collapse'); await pg.waitForFunction(() => !document.documentElement.classList.contains('painel-aberto')); await pg.waitForTimeout(200); };
+/** Telas de configuração: ficam em Ajustes. */
+const abrirCfg = async (pg, t = 'sol') => { await aba(pg, 'aj'); await pg.click(`#ajCfg [data-cfg=${t}]`); await pg.waitForSelector('#cfgTabs'); };
 
 const zoomPara = async (pg, z) => {
   await pg.evaluate((zz) => window.__pavecad.map().jumpTo({ zoom: zz }), z);
@@ -60,7 +67,7 @@ const CENARIOS = {
   estacas500: async (pg) => { await irParaKm(pg, '170+500'); await zoomPara(pg, 14.6); },
   estacas100: async (pg) => { await irParaKm(pg, '170+500'); await zoomPara(pg, 16.4); },
   estacas20: async (pg) => { await irParaKm(pg, '170+500'); await zoomPara(pg, 18.6); },
-  ajuda: async (pg, { vp }) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); if (!vp.toque) { await pg.click('#btnAjuda'); await pg.waitForTimeout(300); } },
+  ajuda: async (pg, { vp }) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); if (!vp.toque) { await pg.keyboard.press('?'); await pg.waitForTimeout(300); } },
   zoom21ruas: async (pg) => { await irParaKm(pg, '170+500'); await escolherBase(pg, 'osm'); await pg.evaluate(() => window.__pavecad.map().jumpTo({ zoom: 21 })); await pg.waitForTimeout(1500); },
   zoom21sat: async (pg) => { await irParaKm(pg, '170+500'); await escolherBase(pg, 'esri'); await pg.evaluate(() => window.__pavecad.map().jumpTo({ zoom: 21 })); await pg.waitForTimeout(1500); },
   propor0: async (pg) => { await irParaKm(pg, '170+500', 3500); await pg.keyboard.press('n'); await pg.waitForTimeout(300); },
@@ -72,34 +79,15 @@ const CENARIOS = {
   revisaoVazia: async (pg) => { await aba(pg, 'notas'); await pg.waitForTimeout(300); },
   revisaoComProposta: async (pg) => { await criarProposta(pg, 'FSE', 'trecho de teste'); },
   escalaSat: async (pg) => { await irParaKm(pg, '170+500'); await escolherBase(pg, 'esri'); await pg.evaluate(() => window.__pavecad.map().jumpTo({ zoom: 17.5 })); await pg.mouse.move(1, 1); await pg.waitForTimeout(1500); },
-  limiares: async (pg) => { await pg.click('#btnCfg'); await pg.waitForTimeout(300); await pg.click('#cfgTabs [data-ct=lim]'); await pg.waitForTimeout(400); },
-  config: async (pg) => { await pg.click('#btnCfg'); await pg.waitForTimeout(500); },
+  limiares: async (pg) => { await abrirCfg(pg, 'lim'); await pg.waitForTimeout(400); },
+  config: async (pg) => { await abrirCfg(pg); },
   toque: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); },
   segmento: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); },
-  /** Aba Segmento rolada até o fim: o último cartão precisa ficar inteiro. */
-  /** Tablet com a gaveta de mapa (alinhar, girar, base) aberta. */
-  gaveta: async (pg, { vp }) => {
-    await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-    if (await pg.isVisible('#btnMore')) { await pg.click('#btnMore'); await pg.waitForTimeout(500); }
-  },
-  /** Tablet com o painel direito e o unifilar recolhidos (gesto de puxar para baixo). */
-  recolhidos: async (pg, { vp }) => {
-    await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-    if (await pg.isVisible('#ikm')) { await pg.click('#collapse'); await pg.click('#uniToggle'); await pg.waitForTimeout(400); }
-  },
-  /** Combinações do painel (aberto/recolhido) com o unifilar (aberto/recolhido). */
-  painelAbertoUniAberto: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); },
-  painelRecolhidoUniAberto: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); await pg.click('#collapse'); await pg.waitForTimeout(400); },
-  painelAbertoUniRecolhido: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); await pg.click('#uniToggle'); await pg.waitForTimeout(500); },
-  painelRecolhidoUniRecolhido: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); await pg.click('#collapse'); await pg.click('#uniToggle'); await pg.waitForTimeout(500); },
-  /** Mapa limpo (tecla H): só o zoom e o botão de olho. */
-  mapaLimpo: async (pg) => { await irParaKm(pg, '170+500'); await aba(pg, 'seg'); await pg.keyboard.press('h'); await pg.waitForTimeout(500); },
-  /** Todos os grupos ocultos: cada um vira um botão de 44 px no lugar. */
-  tudoOculto: async (pg) => {
-    await irParaKm(pg, '170+500'); await aba(pg, 'seg');
-    for (const id of ['titulo', 'ferramentas', 'legenda', 'unifilar', 'painel']) await pg.click(`[data-ocultar=${id}]`);
-    await pg.click('#btnMore'); await pg.waitForSelector('#drawer', { state: 'visible' }); await pg.click('[data-ocultar=girar]'); await pg.waitForTimeout(500);
-  },
+  camadas: async (pg) => { await irParaKm(pg, '170+500'); await pg.click('#btnCamada'); await pg.waitForTimeout(400); },
+  vistoria: async (pg) => { await aba(pg, 'notas'); await pg.click('#vProx'); await pg.waitForTimeout(1500); await pg.click('#sConf'); await aba(pg, 'notas'); },
+  projetos: async (pg) => { await aba(pg, 'proj'); },
+  ajustes: async (pg) => { await aba(pg, 'aj'); },
+  painelFechado: async (pg) => { await irParaKm(pg, '170+500'); await fecharPainel(pg); },
   /** Coluna esquerda com 4 planilhas (GO e MG) e satélite como base: título, busca e chips não podem se cortar nem sobrepor. */
   colunaEsquerda: async (pg) => { await escolherBase(pg, 'esri'); await irParaKm(pg, '34+780', 3500); await aba(pg, 'seg'); await pg.mouse.move(1, 1); await pg.waitForTimeout(800); },
   segmentoFim: async (pg) => {
@@ -155,11 +143,10 @@ const GRUPOS = {
   g14: ['revisaoVazia', 'revisaoComProposta'],
   g15: ['escalaSat'],
   g12: ['config'],
-  p01: ['painelAbertoUniAberto', 'painelRecolhidoUniAberto', 'painelAbertoUniRecolhido', 'painelRecolhidoUniRecolhido', 'mapaLimpo', 'tudoOculto'],
+  p01: ['segmento', 'painelFechado', 'camadas', 'vistoria', 'projetos', 'ajustes'],
   c01: ['colunaEsquerda'],
   s01: ['planserviMapa', 'planserviIgg', 'planserviDetalhe'],
-  u01: ['inicio', 'segmento', 'gaveta', 'recolhidos', 'propor0'],
-  t01: ['inicio', 'segmento', 'segmentoFim', 'gaveta', 'recolhidos'],
+  t01: ['inicio', 'segmento', 'segmentoFim', 'camadas'],
 };
 
-module.exports = { CENARIOS, GRUPOS, irParaKm, escolherBase, escolherNitidez, aba, criarProposta, pontoLivre };
+module.exports = { CENARIOS, GRUPOS, irParaKm, escolherBase, escolherNitidez, aba, abrirCfg, fecharPainel, criarProposta, pontoLivre };

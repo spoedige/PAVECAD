@@ -1,7 +1,7 @@
 import { converterDesloc, DESLOC_MAX, quadroMedio, validarDesloc, type Desloc } from '../geometry/deslocamento';
 import { E, getP, type AppProj } from './estado';
 import { aplicarDesloc, salvarDesloc } from './projetos';
-import { alvosAjuste } from './paineis';
+import { alvosAjuste, mostrarAjustesDePlanilha } from './paineis';
 import { abrirPainelNaAba } from './painel';
 import { projName } from './estado';
 import { $, toast, toastAcao } from './ui';
@@ -36,13 +36,13 @@ async function pedir(p: AppProj, d: Desloc, salvar = false) {
 /** Espera o worker terminar os deslocamentos em fila. */
 const esperarFila = async () => { while (ocupado || fila.size) await new Promise((r) => setTimeout(r, 30)); };
 
-/** O Alinhar vive em Ajustes, numa seção própria: este atalho abre Ajustes (com a gaveta cheia no celular) e leva a vista até a seção. */
+/** O Alinhar vive em Projetos, em "Alinhar e ajustar": este atalho abre a aba (folha cheia no celular) e leva a vista até a seção. */
 export function abrirAlinhar() { abrirAjustes('alSect'); }
 
-/** Abre o painel em Ajustes, de qualquer estado: painel oculto pelo "−", mapa limpo, painel recolhido ou gaveta fechada no celular.
- *  `secao` é o id de uma seção para onde rolar. */
+/** Abre os ajustes das planilhas. `secao` é o id de uma seção para onde rolar. */
 export function abrirAjustes(secao?: string) {
-  abrirPainelNaAba('aj', true);
+  mostrarAjustesDePlanilha(true);
+  abrirPainelNaAba('proj', true);
   if (secao) requestAnimationFrame(() => document.getElementById(secao)?.scrollIntoView({ block: 'start' }));
 }
 
@@ -55,7 +55,7 @@ function descartar() {
   for (const q of E.P) if (!igual(atual(q), gravado(q))) void pedir(q, { ...gravado(q) });
 }
 
-/** A seção "Alinhar planilhas" da aba Ajustes: todos os controles à vista, sem abrir um para ajustar outro. As planilhas alvo são as marcadas em
+/** A seção "Alinhar planilhas" da aba Projetos: todos os controles à vista, sem abrir um para ajustar outro. As planilhas alvo são as marcadas em
  *  "Planilhas a ajustar", no topo da mesma aba (por planilha e por sentido: Só crescentes, Só decrescentes). */
 export function renderAlinhar() {
   const el = document.getElementById('t-al');

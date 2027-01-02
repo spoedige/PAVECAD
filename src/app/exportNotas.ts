@@ -1,5 +1,5 @@
 import * as catalogo from '../dominio/catalogo';
-import { csvDeLinhas, fotosDeNotas, juntarLinhas, linhasDeNotas, linhasDePropostas, nomeArquivoNotas, type ContextoNota, type ContextoProp, type NotaExport } from '../dominio/exportNotas';
+import { csvDeLinhas, fotosDeNotas, juntarLinhas, linhasDeConferidos, linhasDeNotas, linhasDePropostas, nomeArquivoNotas, type ContextoNota, type ContextoProp, type NotaExport } from '../dominio/exportNotas';
 import { jpegComGps } from '../dominio/exif';
 import { bytesDeDataUrlParaArray } from '../dominio/imagem';
 import { efeitoDe, type Proposta } from '../dominio/propostas';
@@ -7,6 +7,8 @@ import { montarXlsx, type FflateLib, type XlsxLib } from '../dominio/xlsxNotas';
 import { parseKmTexto } from '../formats/km';
 import { E, NOTE_CATS, getP, kmFmt, projName, rodoviaNome, type Nota } from './estado';
 import { zerarNotasNovas } from './notaRapida';
+import { solDe } from '../dominio/vistoria';
+import { conferidos } from './vistoria';
 import { renderNotes } from './revisao';
 import { toast } from './ui';
 
@@ -59,6 +61,10 @@ async function comFotos(arq: { nome: string; blob: Blob }, comNotas: boolean): P
 export const linhasAtuais = (comNotas = true) => juntarLinhas(
   comNotas ? linhasDeNotas(E.notes as NotaExport[], opcoesNotas()) : [],
   linhasDePropostas(E.props, (r) => contextoDaProposta(r as Proposta)),
+  comNotas ? linhasDeConferidos(conferidos().map(({ p, lane, r0, r1, t }) => {
+    const meio = p.rows[Math.round((r0 + r1) / 2)];
+    return { t, lane, rodovia: E.privacidade ? rodoviaNome(p.meta.uf) : p.meta.uf, planilha: E.privacidade ? projName(p) : p.meta.name, sentido: p.meta.travel > 0 ? 'Crescente' : 'Decrescente', kmIni: p.kmLab[r0], kmFim: kmFmt(p.kmNum[r1] + 0.02), lat: meio.lat, lon: meio.lon, atual: nomeSolucao(solDe(p, r0, lane)) };
+  })) : [],
 );
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

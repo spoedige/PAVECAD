@@ -1,12 +1,16 @@
 import { registerSW } from 'virtual:pwa-register';
+import '@fontsource/barlow/400.css';
+import '@fontsource/barlow/500.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow/700.css';
+import './estilos/temas.css';
 import './estilos/app.css';
 import './estilos/config.css';
-import './estilos/painel.css';
-import './estilos/controles.css';
-import './estilos/celular.css';
+import './estilos/layout.css';
+import './estilos/movimento.css';
 import { E, H } from './app/estado';
 import {
-  agendarReaplicar, marcosInfo, alignToRoad, applyLayers, clearSel, fitAll, getMap, goLabel, initMap, north, rotate, select, setBase, setNitidez, stepSel, syncNitidezUi, updateStakes,
+  marcosInfo, alignToRoad, applyLayers, clearSel, fitAll, getMap, goLabel, initMap, select, setBase, setNitidez, stepSel, syncNitidezUi, updateStakes,
 } from './app/mapa';
 import type { ModeKey } from './dominio/indicadores';
 import { abrirDb, bancoIndisponivel, LIMITE_BANCO_MS } from './app/persist';
@@ -17,19 +21,19 @@ import { agendarPoda } from './app/tilesCache';
 import { initRevisao, onToolClick, refreshNotesLayer, refreshPropLayers, resolveProps, setTool } from './app/revisao';
 import { abrirArquivos, abrirLidas, carregarConfig, restaurarProjetos } from './app/projetos';
 import { abrirConfig, atualizarAviso, configAberta, initConfig } from './app/config';
-import { focarAjustes, modosVisiveis, renderAll, renderSeg, setField, setMode, setTab, syncBaseSeg } from './app/paineis';
+import { aoMudarAparencia, focarAjustes, modosVisiveis, mostrarAjustesDePlanilha, renderAll, renderSeg, setField, setMode, setTab, syncBaseSeg } from './app/paineis';
 import { blocosDoUnifilar, drawUni, lacunasDoUnifilar, planilhasDoUnifilar, initUnifilar } from './app/unifilar';
-import { ehCelular, ehCompacto, initLayout, setPainel } from './app/layout';
-import { abrirAjustes, abrirAlinhar } from './app/alinhar';
-import { alternarLimpo, initGrupos } from './app/grupos';
-import { initPinoNotas, verNotas } from './app/pinoNotas';
-import { alternarDash, fecharDash, initDash } from './app/dashboard';
+import { ehCelular, folhaCheia, initLayout, painelAberto, quandoFichaCrescer, setFolhaCheia, setPainel } from './app/layout';
+import { iniciarAparencia, solForte } from './app/aparencia';
+import { alternarAba } from './app/painel';
+import { conferir } from './app/vistoria';
+import { abrirAlinhar } from './app/alinhar';
+import { initDash } from './app/dashboard';
 import { abrirCamadas, camadaSalva, fecharCamadas, initCamadas } from './app/camadas';
-import { fecharLegenda, initControles } from './app/controles';
-import { initCelular } from './app/celular';
+import { abrirTrechoDoCentro, fecharMais, initCelular } from './app/celular';
 import { fecharNotaRapida, initNotaRapida, notaNoMeuLocal, recuperarRascunho } from './app/notaRapida';
 import { clearFocus } from './app/mapa';
-import { $, observarHud, observarRolagem, observarRolagemH, syncAllSegs, syncSeg, toast, toastAcao } from './app/ui';
+import { $, observarRolagem, observarRolagemH, syncAllSegs, syncSeg, toast, toastAcao } from './app/ui';
 
 async function carregarExemplos() {
   const { nomesExemplo, lerExemplo } = await import('./app/exemplo');
@@ -58,20 +62,22 @@ if (import.meta.env.DEV) {
 } else {
   $('#btnExample').remove(); // só existe em desenvolvimento
 }
-document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.t as typeof E.tab)));
+document.querySelectorAll<HTMLButtonElement>('#tabs [data-t]').forEach((b) => b.addEventListener('click', () => {
+  fecharMais();
+  // celular sem seleção: Trecho abre o que está sob a mira do mapa
+  if (b.dataset.t === 'seg' && !E.sel && ehCelular() && abrirTrechoDoCentro()) return;
+  alternarAba(b.dataset.t as typeof E.tab);
+}));
+document.querySelectorAll<HTMLElement>('#pjSeg [data-pj]').forEach((b) => b.addEventListener('click', () => mostrarAjustesDePlanilha(b.dataset.pj === 'aj')));
 $('#focoLimpar').addEventListener('click', () => clearFocus());
-$('#btnAbrirAjustes').addEventListener('click', () => abrirAjustes());
 document.querySelectorAll<HTMLButtonElement>('#base button').forEach((b) =>
   b.addEventListener('click', () => { setBase(b.dataset.b as typeof E.base); syncBaseSeg(); renderAll(); }));
 document.querySelectorAll<HTMLButtonElement>('#nitidez button').forEach((b) => b.addEventListener('click', () => setNitidez(b.dataset.n as 'maxima' | 'segura')));
-$('#rotL').addEventListener('click', () => rotate(-15));
-$('#rotR').addEventListener('click', () => rotate(15));
-$('#rotN').addEventListener('click', north);
-$('#rotA').addEventListener('click', alignToRoad);
 $('#btnGps').addEventListener('click', () => void gpsToggle());
-$('#btnField').addEventListener('click', () => setField(!E.field));
 $('#btnOverview').addEventListener('click', () => fitAll());
-$('#goBtn').addEventListener('click', () => { const v = $<HTMLInputElement>('#gokm').value; if (v.trim()) goLabel(v); });
+$('#goBtn').addEventListener('pointerdown', (e) => e.preventDefault()); // o campo não perde o foco: no celular ele encolheria antes do toque valer
+$('#goBtn').addEventListener('click', () => { const v = $<HTMLInputElement>('#gokm').value; if (v.trim()) { goLabel(v); $('#gokm').blur(); } });
+$('#gokm').addEventListener('focus', () => $<HTMLInputElement>('#gokm').select());
 $('#gokm').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('#goBtn').click(); (e.target as HTMLElement).blur(); } });
 
 /* ---- lista de atalhos ---- */
@@ -79,16 +85,14 @@ const ajudaAberta = () => !$('#ajuda').hidden;
 function abrirAjuda() {
   $('#ajuda').hidden = false;
   $('#ajudaFundo').hidden = false;
-  $('#btnAjuda').setAttribute('aria-expanded', 'true');
   $('#ajudaFechar').focus();
 }
 function fecharAjuda() {
   $('#ajuda').hidden = true;
   $('#ajudaFundo').hidden = true;
-  $('#btnAjuda').setAttribute('aria-expanded', 'false');
-  $('#btnAjuda').focus();
+  document.getElementById('btnAjuda')?.focus();
 }
-$('#btnAjuda').addEventListener('click', () => (ajudaAberta() ? fecharAjuda() : abrirAjuda()));
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest?.('#btnAjuda')) abrirAjuda(); });
 $('#ajudaFechar').addEventListener('click', fecharAjuda);
 $('#ajudaFundo').addEventListener('click', fecharAjuda);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ajudaAberta()) { e.stopPropagation(); e.preventDefault(); fecharAjuda(); } }, true);
@@ -103,7 +107,7 @@ window.addEventListener('keydown', (e) => {
   if (k >= '1' && k <= '9') { const v = modosVisiveis(); if (+k - 1 < v.length) setMode(v[+k - 1]); return; }
   if (k === '/') { e.preventDefault(); $('#gokm').focus(); return; }
   if (k === 'Escape') {
-    if (fecharNotaRapida() || fecharCamadas() || fecharLegenda() || fecharDash()) return;
+    if (fecharNotaRapida() || fecharMais() || fecharCamadas()) return;
     if (E.tool) { setTool(null); return; }
     if (E.editing) { E.editing = null; refreshNotesLayer(); renderAll(); return; }
     if (E.focus) { clearFocus(); return; }
@@ -111,13 +115,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const lk = k.toLowerCase();
-  if (lk === 'h') { alternarLimpo(); return; }
-  if (lk === 'p') { verNotas(); return; }
-  if (lk === 'j') { alternarDash(); return; }
+  if (lk === 'p') { alternarAba('notas'); return; }
+  if (lk === 'j') { alternarAba('proj'); return; }
   if (lk === 'c') { abrirCamadas(true); return; }
   if (lk === 'n') { setTool('prop'); return; }
-  if (lk === 'q') { rotate(-15); return; }
-  if (lk === 'e') { rotate(15); return; }
+  if (lk === 'v') { conferir(); return; }
   if (lk === 'r') { alignToRoad(); return; }
   if (lk === 'a') { abrirAlinhar(); return; }
   if (lk === 'g') { void gpsToggle(); return; }
@@ -130,13 +132,27 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'ArrowDown') { e.preventDefault(); stepSel(0, 1); }
 });
 
+/** O painel que abre encolhe o mapa: se o trecho escolhido saiu da vista, o mapa anda até ele. */
+function manterSelecaoAVista() {
+  setTimeout(() => {
+    const m = getMap(), p = E.sel && E.P.find((x) => x.id === E.sel!.pid);
+    if (!p || !E.sel || m.isMoving()) return;
+    const r = p.rows[E.sel.row], q = m.project([r.lon, r.lat]), c = m.getContainer();
+    if (q.x < 40 || q.x > c.clientWidth - 80 || q.y < 70 || q.y > c.clientHeight - 80) m.easeTo({ center: [r.lon, r.lat], duration: 300 });
+  }, 80);
+}
+
+quandoFichaCrescer(manterSelecaoAVista);
+
 /* ---- ganchos entre mapa e painéis ---- */
 H.onSelect = (opt) => {
   if (E.sel) focarAjustes(E.sel.pid);
-  if (E.sel && (ehCompacto() || ehCelular()) && !opt.semGaveta) setPainel(false, false); // selecionar um segmento abre o painel recolhido (celular: a gaveta em meia altura)
+  // escolher um trecho abre o painel; no celular, "Ir para km" (semGaveta) deixa o mapa livre
+  const abre = !!E.sel && !!opt.tab && !opt.semGaveta, jaAberto = painelAberto() && E.tab === 'seg' && !folhaCheia();
   renderSeg();
-  drawUni();
   if (opt.tab) setTab('seg');
+  if (abre && (!painelAberto() || ehCelular())) { setPainel(true, false); if (ehCelular() && !jaAberto) setFolhaCheia(false); manterSelecaoAVista(); }
+  drawUni();
 };
 H.onClick = onToolClick;
 
@@ -160,11 +176,11 @@ async function passoAsync(nome: string, f: () => Promise<unknown>, limiteMs = 60
 async function boot() {
   passo('prefs', () => {
     E.mode = camadaSalva();
-    try { E.field = localStorage.getItem('pavecad-field') === '1'; } catch { /* sem storage */ }
+    iniciarAparencia(aoMudarAparencia);
+    E.field = solForte();
     try { E.privacidade = localStorage.getItem('pavecad-privacidade') === '1'; } catch { /* sem storage */ }
     try { const v = localStorage.getItem('pavecad-suprimir'); if (v) { const o = JSON.parse(v); Object.assign(E.suprimir, { on: o.on === true, unir: o.unir === true, minKm: [0.5, 1, 2, 5].includes(o.minKm) ? o.minKm : 1 }); } } catch { /* sem storage */ }
     try { const v = localStorage.getItem('pavecad-padrao'); E.padrao = v === null ? null : v === '1'; } catch { /* sem storage */ }
-    if (E.field) { document.documentElement.setAttribute('data-contrast', 'field'); $('#btnField').setAttribute('aria-pressed', 'true'); }
   });
   await passoAsync('banco', abrirDb, LIMITE_BANCO_MS + 500);
   await passoAsync('config', carregarConfig);
@@ -176,8 +192,6 @@ async function boot() {
   passo('persist', () => { void navigator.storage?.persist?.(); });
   passo('layout', initLayout);
   passo('nitidez', syncNitidezUi);
-  passo('grupos', () => initGrupos(() => { drawUni(); agendarReaplicar(); }));
-  passo('hud', () => observarHud(agendarReaplicar));
   passo('rolagem', () => {
     document.querySelectorAll<HTMLElement>('.tabbody').forEach(observarRolagem);
     observarRolagemH($('#unigroups'));
@@ -193,10 +207,8 @@ async function boot() {
     if (E.P.length) fitAll(true);
   }));
   passo('nota-rapida', initNotaRapida); // depois do initMap: precisa da instância do mapa
-  passo('pino', initPinoNotas);
   passo('dash', initDash);
   passo('camadas', initCamadas);
-  passo('controles', initControles);
   passo('celular', initCelular);
   passo('segs', syncAllSegs);
   if (bancoIndisponivel) toast('Armazenamento do navegador indisponível: nada será salvo neste aparelho');

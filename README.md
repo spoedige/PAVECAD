@@ -29,7 +29,7 @@ As capturas também rodam um verificador de sobreposição e corte de texto (`sc
 | `src/formats/` | Registro `FORMATS` (um item por padrão de planilha), modelo normalizado, trechos e marcos. Primeiro padrão: RoadRunner. |
 | `src/geometry/` | Núcleo de geometria sem dependência de mapa: UTM SIRGAS 2000, normais, polígonos por faixa e drenos. `geojson.ts` adapta para MapLibre. |
 | `src/mapa/` | Camadas GeoJSON (`camadas.ts`) e worker que lê a planilha e calcula a geometria fora da thread da tela. |
-| `src/app/` | Mapa MapLibre, painéis (Resumo, Segmento, Análise, Revisão, Ajustes), unifilar, GPS, modo campo, IndexedDB e estado. |
+| `src/app/` | Mapa MapLibre, painéis (Trecho, Análise, Vistoria, Projetos, Exportar, Ajustes), unifilar, GPS, aparência, IndexedDB e estado. |
 | `src/dominio/` | Indicadores e classes, catálogo padrão de soluções, análise, propostas, localização e medidas (puros, testados). |
 | `testes/` | Testes com planilhas anonimizadas (BR-900, RD-001) em `testes/fixtures/`. Arquivos reais ficam em `dados-reais/` (ignorada pelo git) e passam por `scripts/anonimizar.cjs` (`scripts/gerar-fixtures.sh`); nada real entra no repositório. |
 | `referencia/` | Protótipo (`fontes/template3.html`, `index3.html`), leitor Python, handoffs e JSON das 5 planilhas de exemplo. Não é código do app. |
@@ -57,7 +57,7 @@ O build gera um service worker que guarda o app inteiro (HTML, código, worker d
 
 ## Dados salvos no aparelho
 
-Anotações (com fotos reduzidas), propostas de solução, planilhas abertas e configurações (catálogo, limiares, larguras) ficam no IndexedDB (`pavecad`: `notes`, `props`, `projetos`, `config`). As propostas se ligam à planilha pelo nome e ao trecho pelo km (marco normalizado), não pelo índice da linha: se a planilha mudar, elas se reposicionam; se o km sumir, aparecem como órfãs na aba Revisão, sem apagar. Modo campo e legenda recolhida ficam no localStorage.
+Anotações (com fotos reduzidas), propostas de solução, planilhas abertas e configurações (catálogo, limiares, larguras) ficam no IndexedDB (`pavecad`: `notes`, `props`, `projetos`, `config`). As propostas se ligam à planilha pelo nome e ao trecho pelo km (marco normalizado), não pelo índice da linha: se a planilha mudar, elas se reposicionam; se o km sumir, aparecem como órfãs em Vistoria, sem apagar. Os trechos conferidos seguem a mesma regra e ficam em `config`, em registros `vist:`. Paleta, tema e painel aberto ficam no localStorage.
 
 ## Regras de leitura (handoff v3.2)
 

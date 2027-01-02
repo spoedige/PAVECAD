@@ -11,7 +11,7 @@ describe('ícones', () => {
   });
   it('o index.html só usa desenhos do catálogo', () => {
     const usados = readFileSync('index.html', 'utf8').match(/<svg class="i[ "].*?<\/svg>/g) ?? [];
-    expect(usados.length).toBeGreaterThan(30);
+    expect(usados.length).toBeGreaterThan(15);
     expect(usados.filter((s) => !conhecidos.has(miolo(s)))).toEqual([]);
   });
   it('nenhum módulo desenha ícone fora do catálogo', () => {

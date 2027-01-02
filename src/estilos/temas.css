@@ -1,0 +1,33 @@
+/* Cores do app. Três paletas (data-paleta: placa, asfalto, areia), cada uma clara, escura (data-theme="dark") e para sol forte (data-contrast="field").
+   src/app/aparencia.ts escreve os três atributos na raiz. As cores das soluções e dos indicadores não mudam com a paleta. */
+:root{
+  --pri:#0b5d43; --pri2:#e2efe9; --rail:#0b5d43; --railt:#d6ebe2; --bg:#fff; --bg2:#f1f4f2; --ink:#17211d; --mut:#55635d; --lin:#d9dfdc; --map:#e8ece9; --pista:#c3c9c6; --sobre:#fff;
+  --al:#b3261e; --ok-text:#156c2e; --drain:#e0267f; --visto:#0b7a4b;
+  --warn:#8a4300; --warn-bg:#fdf0dd; --warn-bd:#e3b878; --warn-solid:#b85c00; --warn-ink:#fff;
+  --fs:15px; --fs-meta:14px; --tap:36px; --bw:1px; --blur:none;
+  --shadow:0 2px 10px rgba(0,0,0,.14); --thumb-shadow:0 1px 3px rgba(0,0,0,.18);
+  --sans:'Barlow','Segoe UI',system-ui,sans-serif; --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+:root[data-paleta="asfalto"]{--pri:#1c5bb8;--pri2:#e3ecf8;--rail:#2a2e35;--railt:#cfd4dc;--bg2:#f1f2f4;--ink:#1b1e23;--mut:#5a606a;--lin:#dadde2;--map:#e7e9ec;--pista:#c2c6cc}
+:root[data-paleta="areia"]{--pri:#7a4d20;--pri2:#f3e6d6;--rail:#f3eadd;--railt:#5f4a33;--bg:#fffdfa;--bg2:#f7f1e8;--ink:#2b2219;--mut:#6b5c4b;--lin:#e4d9c9;--map:#efe8dc;--pista:#cbc3b6}
+
+:root[data-theme="dark"]{--pri:#6fd0ab;--pri2:#1e3a30;--rail:#0d1512;--railt:#a9bab3;--bg:#17201d;--bg2:#202b27;--ink:#eaf0ed;--mut:#a3b1ab;--lin:#33403b;--map:#101715;--pista:#48544f;--sobre:#0c1a14;
+  --al:#ff9a90;--ok-text:#5cd67d;--drain:#ff5fa8;--visto:#6fd0ab;--warn:#ffb454;--warn-bg:#3a2a12;--warn-bd:#7a5a22;--warn-solid:#ff9f0a;--warn-ink:#000;--shadow:0 2px 12px rgba(0,0,0,.5);color-scheme:dark}
+:root[data-theme="dark"][data-paleta="asfalto"]{--pri:#86b4f5;--pri2:#22344f;--rail:#111317;--railt:#aab0ba;--bg:#1b1e23;--bg2:#262a31;--ink:#eceef1;--mut:#a7adb8;--lin:#383d46;--map:#131518;--pista:#4b5059;--sobre:#0d1a2d}
+:root[data-theme="dark"][data-paleta="areia"]{--pri:#e6b27a;--pri2:#432f1b;--rail:#17120d;--railt:#c2b3a1;--bg:#211b15;--bg2:#2d251d;--ink:#f3ece3;--mut:#b9ab9a;--lin:#43382c;--map:#18130e;--pista:#574c3f;--sobre:#241505}
+
+/* sol forte: contraste máximo, letra e alvos de toque maiores */
+:root[data-contrast="field"]{--pri:#003a2a;--pri2:#dfe9e5;--rail:#000;--railt:#fff;--bg:#fff;--bg2:#f2f2f2;--ink:#000;--mut:#222;--lin:#555;--map:#fff;--pista:#a9a9a9;--sobre:#fff;
+  --al:#8a0f06;--ok-text:#005c24;--drain:#b00058;--visto:#003a2a;--warn:#7a3300;--warn-bg:#fff0e0;--warn-bd:#7a3300;--warn-solid:#8a3d00;--warn-ink:#fff;
+  --fs:16px;--fs-meta:15px;--tap:44px;--bw:1.5px;--shadow:0 2px 0 rgba(0,0,0,.3);color-scheme:light}
+:root[data-contrast="field"][data-paleta="asfalto"]{--pri:#002e7a;--pri2:#dde6f5}
+:root[data-contrast="field"][data-paleta="areia"]{--pri:#5a3000;--pri2:#f3e6d6;--rail:#000;--railt:#fff}
+@media (pointer:coarse){:root{--tap:44px}}
+
+/* nomes que os componentes usam */
+:root{
+  --fg:var(--ink); --muted:var(--mut); --faint:var(--mut); --solid:var(--bg); --glass:var(--bg); --hair:var(--lin); --fill:var(--bg2); --fill2:var(--lin); --none:var(--pista);
+  --accent:var(--pri); --accent-ink:var(--sobre); --accent-text:var(--pri); --focus:var(--pri); --danger-text:var(--al);
+  --thumb:var(--bg); --thumb-ink:var(--ink); --ibtn:max(40px,var(--tap));
+}

@@ -15,7 +15,7 @@ import { ORCAMENTO, alinhado, cabeRotuloInterno, dentroDoOrcamento, direcaoNaTel
 import { E, H, NOTE_CATS, getP, kmFmt, kmReal, padraoAtivo, padraoDosPares, projName, suprimidosDe, visibleProjects, type AppProj, type FocoPred } from './estado';
 import { ehCelular } from './layout';
 import { $, cssv, esc, fmt, syncSeg, toast } from './ui';
-import { IC } from './icones';
+import { VERDE_VISTO } from './unifilar';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Expr = any;
@@ -79,11 +79,14 @@ export function initMap(onReady: () => void) {
     map.addLayer({ id: 'notes-line', type: 'line', source: 'notes', filter: ['!=', ['geometry-type'], 'Point'], paint: { 'line-color': catc, 'line-width': 3.5 } });
     map.addLayer({ id: 'notes-pt', type: 'circle', source: 'notes', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 6, 18, 10], 'circle-color': catc, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 } });
     registrarMarcadoresDeNotas(map);
+    map.addSource('vist', { type: 'geojson', data: EMPTY });
     map.addSource('props', { type: 'geojson', data: EMPTY });
     map.addSource('psel', { type: 'geojson', data: EMPTY });
     map.addSource('phl', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'props-fill', type: 'fill', source: 'props', minzoom: 11, paint: { 'fill-color': '#888', 'fill-opacity': 0.94 } }, 'notes-fill');
     map.addLayer({ id: 'props-line', type: 'line', source: 'props', minzoom: 11, paint: { 'line-color': '#000', 'line-width': 1.4, 'line-dasharray': [2, 1.2] } }, 'notes-fill');
+    map.addLayer({ id: 'vist-b', type: 'line', source: 'vist', minzoom: 11, layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 18, 6] } }, 'notes-fill');
+    map.addLayer({ id: 'vist', type: 'line', source: 'vist', minzoom: 11, layout: { 'line-cap': 'round' }, paint: { 'line-color': VERDE_VISTO, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.2, 18, 3.2] } }, 'notes-fill');
     map.addLayer({ id: 'psel-fill', type: 'fill', source: 'psel', paint: { 'fill-color': '#07f', 'fill-opacity': 0.4 } }, 'notes-fill');
     map.addLayer({ id: 'psel-line', type: 'line', source: 'psel', paint: { 'line-color': '#07f', 'line-width': 2.4 } }, 'notes-fill');
     // trecho de 20 m sob o dedo enquanto a pressão carrega
@@ -140,8 +143,12 @@ export function initMap(onReady: () => void) {
   map.on('rotate', () => map.getContainer().style.setProperty('--mb', map.getBearing().toFixed(1)));
   map.on('moveend', () => { updateStakes(); renderLegend(); });
   map.on('move', () => H.onView());
-  new MutationObserver(() => setTimeout(applyPaint, 20)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(applyPaint, 40));
+  const girar = () => {
+    const g = Math.abs(map.getBearing()) > 0.5, t = g ? 'Norte para cima' : 'Pista na vertical (R)';
+    $('#rotN').setAttribute('aria-label', g ? 'Norte para cima' : 'Pista na vertical'); $('#rotN').title = t; $('#rotN').setAttribute('aria-pressed', String(g));
+  };
+  map.on('rotateend', girar); girar();
+  $('#rotN').addEventListener('click', () => (Math.abs(map.getBearing()) > 0.5 ? north() : alignToRoad()));
 }
 
 /** Nitidez do satélite da Esri (sem chave do MapTiler): "maxima" pede tiles até o 19, "segura" até o 17. Salva no aparelho. */
@@ -414,17 +421,6 @@ function legendItems(): LegItem[] {
   return slot(E.mode)!.labels.map((l, i) => ({ key: String(i), c: Q()[i], l, s: l }));
 }
 
-/** Legenda completa: um popover aberto pelo botão do cartão de controles ou pelo "+N" da linha de cores do unifilar. Fica aberto até o usuário fechar. */
-let legAberta = false;
-export const legendaAberta = () => legAberta;
-export function setLegendaAberta(v: boolean) {
-  legAberta = v;
-  $('#legend').hidden = !v;
-  $('#btnLegenda').setAttribute('aria-expanded', String(v));
-  $('#btnLegenda').setAttribute('aria-pressed', String(v));
-  if (v) renderLegend();
-}
-
 /** Quantos segmentos de cada classe aparecem na vista atual (chave da legenda -> contagem). */
 function contagemNaVista(): Map<string, number> {
   const out = new Map<string, number>();
@@ -476,23 +472,21 @@ export function renderLegend() {
   const { top, mais } = topoDaLegenda(items);
   const chips = top.map((it) => `<span class="lt"><i class="${padraoDe(it) ?? ''}" style="background-color:${it.c}"></i>${esc(it.s)}</span>`).join('')
     + (mais ? `<button type="button" class="legmais" aria-label="Mostrar as outras ${mais} cores da legenda" aria-haspopup="dialog">+${mais}</button>` : '');
-  for (const id of ['unileg', 'gavCores']) {
+  for (const id of ['unileg']) {
     const ch = document.getElementById(id);
     if (!ch) continue;
     ch.innerHTML = chips;
     const m = ch.querySelector<HTMLElement>('.legmais');
-    if (m) m.onclick = () => setLegendaAberta(true);
+    if (m) m.onclick = () => { if ($('#campop').hidden) $('#btnCamada').click(); };
   }
-  if (!legAberta) return;
   const el = $('#legend');
-  let h = `<div class="leghead"><h4 title="${esc(DESCRICAO_MODO[E.mode])}">${title}</h4><button class="iconbtn" id="legFechar" type="button" aria-label="Fechar legenda" title="Fechar">${IC.x}</button></div>`;
+  let h = `<h3 title="${esc(DESCRICAO_MODO[E.mode])}">${title === 'Solução' ? 'Legenda' : title}</h3>`;
   h += `<ul title="Toque em um item para ocultar. Cor mais clara = 50% da área">` +
     items.map((it) => `<li><button type="button" data-k="${esc(it.key)}" aria-pressed="${!E.dim.has(it.key)}"><span class="sw${padraoDe(it) ? ' ' + padraoDe(it) : ''}" style="background-color:${it.c}"></span>${esc(it.s)}</button></li>`).join('') + '</ul>';
   h += `<p class="legnote">${esc(DESCRICAO_MODO[E.mode])}<br>${ABREVIACOES_FAIXA}${items.some((i) => padraoDe(i) === 'crit') ? '<br>Hachura diagonal: classe crítica' : ''}${items.some((i) => padraoDe(i) === 'pontos') ? '<br>Pontos: GAP' : ''}${items.some((i) => padraoDe(i) === 'linhas') ? '<br>Linhas: Micro' : ''}</p>`;
   el.innerHTML = h;
   el.querySelectorAll<HTMLButtonElement>('li button').forEach((b) =>
     b.addEventListener('click', () => { const k = b.dataset.k!; E.dim.has(k) ? E.dim.delete(k) : E.dim.add(k); applyPaint(); }));
-  $('#legFechar').onclick = () => setLegendaAberta(false);
 }
 
 /* ---------------------------------------------------------------- */
@@ -615,27 +609,10 @@ function onMapClick(e: MapMouseEvent) {
 /* ---------------------------------------------------------------- */
 /* Enquadramento, estacas e rotação                                  */
 /* ---------------------------------------------------------------- */
-/** Folga do enquadramento: a rodovia deve caber na parte livre do mapa, fora dos cartões flutuantes. Mede os elementos de verdade
- *  (topo, barra lateral e legenda à esquerda, painel à direita, unifilar embaixo); telas estreitas mantêm a folga fixa. */
+/** Folga do enquadramento. O menu, o painel e o unifilar ficam fora do mapa: sobram os controles à direita e, no celular, a busca em cima. */
 const fitPad = () => {
-  // celular: a rodovia cabe entre a barra superior, a coluna do polegar (direita) e a gaveta fechada
-  if (ehCelular()) return { top: 68, left: 24, right: 84, bottom: 72 + 28 };
-  if (innerWidth <= 900) return { top: 110, left: 30, right: 30, bottom: 70 };
-  const ret = (s: string) => { const e = document.querySelector<HTMLElement>(s); return e && e.checkVisibility() ? e.getBoundingClientRect() : null; };
-  const m = 12;
-  const topo = Math.max(0, ...['#layerbox', '.topright', '#titlecard'].map((s) => ret(s)?.bottom ?? 0)) + m;
-  // a legenda recolhida muda de largura conforme as classes da vista (até 330 px): reserva o máximo
-  const leg = ret('#legend');
-  const esq = Math.max(0, ret('#tools')?.right ?? 0, leg ? Math.max(leg.right, leg.left + 330) : 0) + m;
-  const dir = ret('#inspector'), uni = ret('#unicard');
-  const direita = dir ? innerWidth - dir.left + m : 60;
-  // o unifilar pode ainda não ter a altura final no primeiro enquadramento: vale o maior entre o medido e a altura padrão (190 px), salvo recolhido
-  // +8 px: a rodovia é desenhada com a largura real das faixas, que passa dos pontos do eixo usados no enquadramento
-  const baixo = uni ? Math.max(innerHeight - uni.top, E.uniCollapsed ? 0 : 204) + m + 8 : 60;
-  const w = innerWidth, h = innerHeight;
-  // sem folga demais: sobra ao menos metade da tela para a rodovia (cada eixo com o seu fator)
-  const fx = Math.min(1, (w * 0.5) / Math.max(1, esq + direita)), fy = Math.min(1, (h * 0.5) / Math.max(1, topo + baixo));
-  return { top: Math.round(topo * fy), left: Math.round(esq * fx), right: Math.round(direita * fx), bottom: Math.round(baixo * fy) };
+  const r = map.getContainer().getBoundingClientRect(), topo = ehCelular() ? 72 : 32, f = Math.min(1, r.height / 260);
+  return { top: topo * f, bottom: 40 * f, left: 28, right: 84 };
 };
 
 export function fitList(list: AppProj[], instant = false) {
@@ -692,17 +669,11 @@ const metrosEntre = (a: { lat: number; lon: number }, b: { lat: number; lon: num
  *  Passo: o menor de PASSOS com pelo menos 64 px entre rótulos; se passar de 400 rótulos na vista, sobe o passo (nunca desliga tudo).
  *  Cada sentido leva o rótulo no lado externo da sua pista (o do acostamento); pistas a menos de 20 m dividem um rótulo só, no eixo,
  *  com uma seta por sentido. Com quadradinho de 100 px ou mais, o rótulo também vai dentro, só com o marco da solução ("209+440"). */
-/** Retângulo da tela (px do mapa) onde os rótulos de km podem aparecer: no celular, abaixo da barra superior e acima da gaveta (ou à esquerda do painel lateral). */
+/** Retângulo da tela (px do mapa) onde os rótulos de km podem aparecer: no celular, abaixo da busca. */
 function areaSegura(): { top: number; bottom: number; right: number } | null {
   if (!ehCelular()) return null;
-  const topc = document.getElementById('topc'), ins = document.getElementById('inspector');
-  const top = topc && topc.checkVisibility() ? topc.getBoundingClientRect().bottom + 6 : 0;
-  let bottom = innerHeight, right = innerWidth;
-  if (ins && ins.checkVisibility()) {
-    const r = ins.getBoundingClientRect();
-    if (r.left > innerWidth * 0.35) right = r.left - 6; else bottom = r.top - 6;
-  }
-  return { top, bottom, right };
+  const r = map.getContainer().getBoundingClientRect();
+  return { top: $('#topo').getBoundingClientRect().bottom - r.top + 6, bottom: r.height, right: r.width };
 }
 
 export function updateStakes() {
@@ -801,7 +772,6 @@ export function updateStakes() {
   infoMarcos.passo = passo; infoMarcos.pxPorMetro = ppm; infoMarcos.ms = performance.now() - t0;
 }
 
-export const rotate = (graus: number) => map.easeTo({ bearing: map.getBearing() + graus, duration: 250 });
 export const north = () => map.easeTo({ bearing: 0, duration: 400 });
 
 /** Deixa o sentido de tráfego do trecho selecionado, ou do mais próximo do centro, apontando para cima. */
@@ -927,6 +897,8 @@ export function applyLayers() {
   $('.stage').classList.toggle('hide-km', !E.layers.km);
   $('.stage').classList.toggle('hide-poi', !E.layers.poi);
   if (E.mapReady) for (const l of ['notes-fill', 'notes-line', 'notes-pt', 'notes-ic', 'notes-foto']) map.setLayoutProperty(l, 'visibility', E.layers.notes ? 'visible' : 'none');
+  if (E.mapReady) for (const l of ['vist', 'vist-b']) map.setLayoutProperty(l, 'visibility', E.layers.vist ? 'visible' : 'none');
+  H.onView();
 }
 
 export function setData(id: string, data: GeoJSON.FeatureCollection) { src(id)?.setData(data); }

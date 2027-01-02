@@ -1,7 +1,7 @@
 // Auditoria de responsividade (Parte 3 da Sessão 5): matriz de viewports x estados do app, com detectores automáticos,
 // capturas e relatório. Fora do CI obrigatório: roda sob demanda com `npm run auditoria-ui`.
 //
-// Uso: PAVECAD_URL=http://localhost:5199 npm run auditoria-ui [-- --vp 360x640,1366x768] [--estados planilha,dashboard] [--sem-capturas]
+// Uso: PAVECAD_URL=http://localhost:5199 npm run auditoria-ui [-- --vp 360x640,1366x768] [--estados planilha,projetos] [--sem-capturas]
 // Saída: capturas/auditoria-ui/<viewport>/<estado>.png, achados.json e relatorio.md (tabela viewport, estado, problema, gravidade).
 const fs = require('fs');
 const path = require('path');
@@ -29,7 +29,7 @@ function detectar(toque) {
   const W = innerWidth, H = innerHeight, out = [];
   const vis = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   // com um diálogo ou o menu pressionável aberto, o resto da tela está sob o fundo escurecido: só vale o que está dentro dele
-  const modal = document.querySelector('#cfg:not([hidden]), #ajuda:not([hidden]), #dash:not([hidden])') || (() => { const m = document.querySelector('#nr'); return m && m.checkVisibility() ? m : null; })();
+  const modal = document.querySelector('#cfg:not([hidden]), #ajuda:not([hidden]), #campop:not([hidden])') || (() => { const m = document.querySelector('#nr'); return m && m.checkVisibility() ? m : null; })();
   const nome = (e) => {
     if (e.id) return '#' + e.id;
     const c = typeof e.className === 'string' ? e.className.trim().split(/\s+/).slice(0, 2).join('.') : '';
@@ -215,50 +215,39 @@ async function centrar(pg, row = 300, lane = 1, zoom = 18.5) {
 /** Fecha o que sobrou aberto do estado anterior. */
 const limparTela = async (pg) => {
   await pg.evaluate(() => {
-    if (document.querySelector('#dash:not([hidden])')) document.querySelector('#dashFechar')?.click();
+    document.querySelector('#campop:not([hidden]) #camFechar')?.click();
     if (document.querySelector('#cfg:not([hidden])')) document.querySelector('#cfgClose')?.click();
   });
   await pg.keyboard.press('Escape');
   await pg.waitForTimeout(300);
 };
 
-const gavetaPara = async (pg, alvo) => {
-  const atual = () => pg.evaluate(() => ['fechada', 'meia', 'cheia'].find((k) => document.documentElement.classList.contains('gav-' + k)));
-  const arrastar = async (dy) => {
-    const a = await pg.evaluate(() => { const r = document.querySelector('#ihead').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 10 }; });
-    await pg.mouse.move(a.x, a.y); await pg.mouse.down(); await pg.mouse.move(a.x, a.y + dy / 2, { steps: 4 }); await pg.mouse.move(a.x, a.y + dy, { steps: 4 }); await pg.mouse.up(); await pausa(pg, 450);
-  };
-  for (let i = 0; i < 4 && (await atual()) !== alvo; i++) {
-    const g = await atual();
-    if (g === 'fechada') { await pg.click('#gavTxt'); await pausa(pg, 450); }
-    else if (alvo === 'cheia') await arrastar(-120);
-    else await arrastar(120);
+const aberto = (pg) => pg.evaluate(() => document.documentElement.classList.contains('painel-aberto'));
+const fechar = async (pg) => { if (await aberto(pg)) await pg.click('#collapse'); await pausa(pg, 300); };
+/** Abre o painel numa aba; no celular, Exportar e Ajustes ficam em Mais. */
+const abrirAba = async (pg, t) => {
+  if (!(await aberto(pg)) || (await pg.evaluate(() => window.__pavecad.E.tab)) !== t) {
+    if (await pg.isVisible(`#tabs [data-t=${t}]`)) await pg.click(`#tabs [data-t=${t}]`);
+    else { await pg.click('#btnMais'); await pg.click(`#navpop [data-ir=${t}]`); }
   }
+  await pausa(pg, 500);
 };
 
 /** Estados: cada um prepara a tela, a auditoria mede e desfaz. `aplicavel` limita o estado a certos tamanhos. */
 const ESTADOS = [
   { id: 'mapa-vazio', vazio: true, aplicar: async () => {} },
   { id: 'planilha', aplicar: async (pg) => { await limparDicas(pg); } },
-  { id: 'painel-aberto', so: 'largo', aplicar: async (pg) => { if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) await pg.click('#collapse'); await pausa(pg, 500); }, desfazer: async () => {} },
-  { id: 'painel-recolhido', so: 'largo', aplicar: async (pg) => { if (!(await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed')))) await pg.click('#collapse'); await pausa(pg, 500); }, desfazer: async (pg) => { if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) await pg.click('#collapse'); await pausa(pg, 400); } },
-  { id: 'gaveta-fechada', so: 'celular', aplicar: async (pg) => { await gavetaPara(pg, 'fechada'); } },
-  { id: 'gaveta-meia', so: 'celular', aplicar: async (pg) => { await gavetaPara(pg, 'meia'); }, desfazer: async (pg) => { await gavetaPara(pg, 'fechada'); } },
-  { id: 'gaveta-cheia', so: 'celular', aplicar: async (pg) => { await gavetaPara(pg, 'cheia'); }, desfazer: async (pg) => { await gavetaPara(pg, 'fechada'); } },
-  ...[['seg', 'aba-segmento'], ['ana', 'aba-analise'], ['notas', 'aba-revisao'], ['exp', 'aba-exportar'], ['aj', 'aba-ajustes']].map(([t, id]) => ({
+  { id: 'camadas', aplicar: async (pg) => { await pg.click('#btnCamada'); await pausa(pg, 300); }, desfazer: async (pg) => { if (await pg.isVisible('#campop')) await pg.click('#camFechar'); } },
+  ...[['seg', 'trecho'], ['ana', 'analise'], ['notas', 'vistoria'], ['proj', 'projetos'], ['exp', 'exportar'], ['aj', 'ajustes']].map(([t, id]) => ({
     id,
-    aplicar: async (pg, ctx) => {
-      if (ctx.celular) await gavetaPara(pg, 'meia');
-      else if (await pg.evaluate(() => document.querySelector('#inspector').classList.contains('collapsed'))) await pg.click('#collapse');
-      await pausa(pg, 400);
-      if (t === 'seg') { const p = await centrar(pg); await pg.mouse.click(p.x, p.y); await pausa(pg, 700); if (ctx.celular) await gavetaPara(pg, 'meia'); }
-      await pg.click(`#tabs [data-t=${t}]`); await pausa(pg, 600);
+    aplicar: async (pg) => {
+      if (t === 'seg') { await pg.evaluate(() => { const E = window.__pavecad.E; window.__pavecad.select(E.P[0].id, 300, 1, { tab: true, pan: true }); }); await pausa(pg, 700); }
+      await abrirAba(pg, t);
     },
-    desfazer: async (pg, ctx) => { if (ctx.celular) await gavetaPara(pg, 'fechada'); },
+    desfazer: fechar,
   })),
-  { id: 'dashboard', aplicar: async (pg) => { await pg.click('#btnProjetos').catch(async () => { await pg.click('#cMapa'); await pausa(pg, 250); await pg.click('#dProjetos'); }); await pg.waitForSelector('#dash:not([hidden])', { timeout: 6000 }); await pausa(pg, 500); }, desfazer: async (pg) => { if (await pg.isVisible('#dash')) { await pg.click('#dashFechar'); await pausa(pg, 250); } } },
   { id: 'menu-pressionavel', aplicar: async (pg, ctx) => {
-    if (ctx.celular) await gavetaPara(pg, 'fechada');
+    await fechar(pg);
     const p = await centrar(pg);
     await limparDicas(pg);
     await pg.mouse.move(p.x, p.y); await pg.mouse.down(); await pg.waitForTimeout(700); await pg.mouse.up();
@@ -268,10 +257,10 @@ const ESTADOS = [
     await pg.waitForSelector('#nr .nr-op', { timeout: 5000 }).catch((e) => { throw new Error(`o menu não abriu em ${Math.round(p.x)},${Math.round(p.y)} (elemento: ${topo})`); });
     await pausa(pg, 500);
   }, desfazer: async (pg) => { await pg.keyboard.press('Escape'); await pausa(pg, 250); } },
-  { id: 'configuracoes-solucoes', aplicar: async (pg) => { await pg.evaluate(() => document.querySelector('#btnCfg')?.click()); await pg.waitForSelector('#cfg:not([hidden])'); await pausa(pg, 500); }, desfazer: async (pg) => { await pg.evaluate(() => document.querySelector('#cfgClose')?.click()); await pausa(pg, 250); } },
-  { id: 'configuracoes-campo', aplicar: async (pg) => { await pg.evaluate(() => document.querySelector('#btnCfg')?.click()); await pg.waitForSelector('#cfg:not([hidden])'); await pg.click('#cfgTabs [data-ct=campo]'); await pausa(pg, 700); }, desfazer: async (pg) => { await pg.evaluate(() => document.querySelector('#cfgClose')?.click()); await pausa(pg, 250); } },
+  { id: 'configuracoes-solucoes', aplicar: async (pg) => { await abrirAba(pg, 'aj'); await pg.click('#ajCfg [data-cfg=sol]'); await pg.waitForSelector('#cfg:not([hidden])'); await pausa(pg, 500); }, desfazer: async (pg) => { await pg.evaluate(() => document.querySelector('#cfgClose')?.click()); await pausa(pg, 250); } },
+  { id: 'configuracoes-campo', aplicar: async (pg) => { await abrirAba(pg, 'aj'); await pg.click('#ajCfg [data-cfg=sol]'); await pg.waitForSelector('#cfg:not([hidden])'); await pg.click('#cfgTabs [data-ct=campo]'); await pausa(pg, 700); }, desfazer: async (pg) => { await pg.evaluate(() => document.querySelector('#cfgClose')?.click()); await pausa(pg, 250); } },
   { id: 'offline', aplicar: async (pg, ctx) => {
-    await ctx.contexto.setOffline(true); await pg.waitForSelector(ctx.celular ? '#cOff:not([hidden])' : '#offBadge:not([hidden])', { timeout: 5000 }); await pausa(pg, 500);
+    await ctx.contexto.setOffline(true); await pg.waitForSelector('#offBadge:not([hidden])', { timeout: 5000 }); await pausa(pg, 500);
   }, desfazer: async (pg, ctx) => { await ctx.contexto.setOffline(false); await pausa(pg, 300); } },
 ];
 
@@ -281,7 +270,7 @@ const ESTADOS = [
 
 async function criteriosCelular(pg) {
   await limparDicas(pg);
-  await gavetaPara(pg, 'fechada');
+  await fechar(pg);
   await pausa(pg, 400);
   const pct = await pg.evaluate(() => {
     const W = innerWidth, H = innerHeight;
@@ -294,27 +283,22 @@ async function criteriosCelular(pg) {
     try { await fn(); acoes.push({ nome, toques, ok: true }); } catch (e) { acoes.push({ nome, toques, ok: false, erro: String(e.message).split('\n')[0] }); }
   };
   await tenta('trocar fundo', 2, async () => {
-    await pg.click('#cMapa'); await pausa(pg, 250); await pg.click('#drawer #base [data-b=esri]'); await pausa(pg, 450);
-    if ((await pg.evaluate(() => window.__pavecad.E.base)) !== 'esri') throw new Error('fundo não trocou');
-    await pg.click('#drawer #base [data-b=none]'); await pausa(pg, 250); await pg.click('#cMapa'); await pausa(pg, 250);
+    await pg.click('#btnCamada'); await pausa(pg, 250); await pg.click('#base [data-b=osm]'); await pausa(pg, 400);
+    if ((await pg.evaluate(() => window.__pavecad.E.base)) !== 'osm') throw new Error('fundo não trocou');
   });
   await tenta('trocar camada', 2, async () => {
-    await pg.click('#btnCamada'); await pausa(pg, 200); await pg.click('#modes [data-m=iri]'); await pausa(pg, 300);
+    if (!(await pg.isVisible('#campop'))) await pg.click('#btnCamada');
+    await pg.click('#modes [data-m=iri]'); await pausa(pg, 300);
     if ((await pg.evaluate(() => window.__pavecad.E.mode)) !== 'iri') throw new Error('camada não trocou');
-    await pg.click('#btnCamada'); await pausa(pg, 200); await pg.click('#modes [data-m=sol]'); await pausa(pg, 300);
+    if (!(await pg.isVisible('#campop'))) await pg.click('#btnCamada');
+    await pg.click('#modes [data-m=sol]'); if (await pg.isVisible('#campop')) await pg.click('#camFechar');
   });
   await tenta('ir para km', 2, async () => {
-    await pg.click('#cLocal'); await pausa(pg, 250); await pg.fill('#cGoKm', '170+500'); await pg.click('#cGoBtn'); await pausa(pg, 1500);
-    if (!/km 170\+5\d\d/.test(await pg.textContent('#cLocalTxt'))) throw new Error('não foi ao km');
+    await pg.fill('#gokm', '170+500'); await pg.click('#goBtn'); await pausa(pg, 1500);
+    if (!/km 170\+5\d\d/.test(await pg.textContent('#gavTxt'))) throw new Error('não foi ao km');
   });
-  await tenta('abrir Exportar', 2, async () => {
-    await pg.click('#cMapa'); await pausa(pg, 250); await pg.click('#dExportar'); await pausa(pg, 450);
-    if ((await pg.evaluate(() => document.querySelector('#tabs [aria-selected=true]').dataset.t)) !== 'exp') throw new Error('não abriu Exportar');
-    await gavetaPara(pg, 'fechada');
-  });
-  await tenta('abrir Projetos', 2, async () => {
-    await pg.click('#cMapa'); await pausa(pg, 250); await pg.click('#dProjetos'); await pg.waitForSelector('#dash:not([hidden])', { timeout: 5000 });
-    await pg.click('#dashFechar'); await pausa(pg, 250);
+  for (const [nome, toques, t] of [['abrir Exportar', 2, 'exp'], ['abrir Projetos', 1, 'proj']]) await tenta(nome, toques, async () => {
+    await abrirAba(pg, t); if (!(await pg.isVisible(`#t-${t}`))) throw new Error('não abriu'); await fechar(pg);
   });
   return { pct, acoes };
 }

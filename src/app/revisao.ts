@@ -6,6 +6,7 @@ import { localizarNaTela } from './localNaTela';
 import { eixoDaFaixa } from '../geometry/eixo';
 import { trColor, trLabel, trOrder } from '../dominio/solucoes';
 import { parseKmTexto } from '../formats/km';
+import { renderSeg } from './paineis';
 import { E, H, NOTE_CATS, getP, kmFmt, kmReal, projName, type AppProj, type Nota, type NoteCat } from './estado';
 import { IC, pequeno } from './icones';
 import { getMap, hitAt, renderLegend, select, setData } from './mapa';
@@ -13,6 +14,8 @@ import * as db from './persist';
 import { lerBackupZip, restaurarBackup } from './backup';
 import { abrirPainelNaAba } from './painel';
 import { bindItensNotas, itemNotaHtml } from './notasItens';
+import { conferidos, desenharVistoria, htmlVistoria, ligarVistoria, reposicionarConferencias } from './vistoria';
+import { setPainel, ehCelular, sincronizarNav } from './layout';
 import { atualizarContadorNotas } from './pinoNotas';
 import { $, cssv, esc, fmt, syncSeg, toast } from './ui';
 
@@ -50,6 +53,7 @@ export function onToolClick(e: MapMouseEvent): boolean {
 /* ---------------------------------------------------------------- */
 /** Reposiciona as propostas pelo km. Registros antigos (só com índices) ganham o km e são regravados. */
 export function resolveProps() {
+  reposicionarConferencias();
   const antes = new Map(E.props.map((r) => [r.id, r.km0 === undefined]));
   E.props = reposicionar(E.props, E.P);
   for (const r of E.props) if (antes.get(r.id) && !r.orfa && r.pid) gravarProp(r);
@@ -106,7 +110,7 @@ export function refreshProp() {
     refreshPropLayers();
     renderNotes();
     if (!aplicadas) toast('Nenhuma proposta aplicada: a planilha mudou depois da seleção. Selecione o trecho de novo.', 5000);
-    else toast(`${aplicadas} proposta${aplicadas > 1 ? 's' : ''} aplicada${aplicadas > 1 ? 's' : ''}. Veja a lista na aba Revisão`);
+    else toast(`${aplicadas} proposta${aplicadas > 1 ? 's' : ''} aplicada${aplicadas > 1 ? 's' : ''}. Veja a lista em Vistoria`);
   };
 }
 
@@ -187,6 +191,9 @@ function polysFor(s: Alvo) {
 
 export function refreshPropLayers() {
   if (!E.mapReady) return;
+  desenharVistoria(); // a alteração vale mais que o Confere: a linha verde sai de baixo dela
+  H.onView();
+  if (E.tab === 'seg' && E.sel) renderSeg();
   const pf: GeoJSON.Feature[] = [];
   for (const s of E.props) {
     const p = getP(s.pid ?? '');
@@ -213,9 +220,9 @@ function propsHtml(): string {
     <p class="note" style="margin-bottom:8px">O km (ou a faixa) dessas propostas não existe mais na planilha carregada. Elas ficam guardadas e fora do mapa e dos totais até você removê-las.</p>
     <div class="list">${orfas.map((r) => `<div class="note-card"><div class="note-top" style="cursor:default"><span class="sw" style="background:${tc(r.to)};width:12px;height:12px"></span><span class="t"><b>${esc(trLabel(r.from))} → ${esc(trLabel(r.to))}</b><span>Órfã · ${E.privacidade ? 'planilha não carregada' : esc(r.pname)} · ${r.lane ? 'Fx ' + r.lane : 'Acost.'} · km ${kmFmt(r.km0)} a ${kmFmt(r.km1 + 0.02)}${r.note ? ' · ' + esc(r.note) : ''}</span></span></div><div class="btns"><button class="btn d" data-pd="${r.id}" style="min-height:28px;padding:3px 10px">${IC.trash} Remover</button></div></div>`).join('')}</div></div>` : '';
   const aviso = semPlanilha ? `<p class="note" style="margin-top:8px">${semPlanilha} proposta${semPlanilha > 1 ? 's' : ''} de planilhas ainda não carregadas. ${semPlanilha > 1 ? 'Voltam' : 'Volta'} ao abrir o arquivo.</p>` : '';
-  const head = `<div class="sect">Propostas de solução <span style="text-transform:none;font-weight:500">${vp.length}</span></div>`;
+  const head = `<div class="sect">Alterações de solução <span style="text-transform:none;font-weight:500">${vp.length}</span></div>`;
   if (!vp.length) {
-    return `${orfasHtml}<div>${head}<p class="vazio">Nenhuma proposta. <button class="linkbtn" id="pStart" type="button">Propor solução</button> (N)</p>${aviso}</div>`;
+    return `${orfasHtml}<div>${head}<p class="vazio">Nenhuma alteração. <button class="linkbtn" id="pStart" type="button">Alterar vários trechos</button></p>${aviso}</div>`;
   }
   const cards = vp.map((r) => {
     const p = getP(r.pid!)!, q = runStats(p, r);
@@ -224,7 +231,7 @@ function propsHtml(): string {
   const rows = Object.entries(sum).map(([k, v]) => `<div class="row"><span class="sw" style="background:${tc(k)}"></span><div class="grow">${esc(trLabel(k))}</div><div class="val num">${fmt(v.area, 0)} <span class="muted" style="font-weight:400;font-size:var(--fs-meta)">m² · ${fmt(v.len / 1000, 2)} km·faixa</span></div></div>`).join('');
   return `${orfasHtml}<div>${head}<div class="list">${cards}</div>
     <div class="list" style="margin-top:8px">${rows}<div class="row"><div class="grow muted">Total proposto</div><div class="val num">${fmt(tl.area, 0)} <span class="muted" style="font-weight:400;font-size:var(--fs-meta)">m²</span></div></div></div>
-    <div class="btns" style="margin-top:8px"><button class="btn d" id="pAll">Limpar todas</button></div>${aviso}</div>`;
+    <div class="btns" style="margin-top:8px"><button class="btn" id="pStart" type="button">Alterar vários trechos</button><button class="btn d" id="pAll">Limpar todas</button></div>${aviso}</div>`;
 }
 
 function bindProps(el: HTMLElement) {
@@ -242,7 +249,7 @@ function bindProps(el: HTMLElement) {
     toast('Proposta removida');
   }));
   const st = el.querySelector<HTMLElement>('#pStart');
-  if (st) st.onclick = () => { if (E.tool !== 'prop') setTool('prop'); };
+  if (st) st.onclick = () => { if (E.tool !== 'prop') setTool('prop'); if (ehCelular()) setPainel(false); };
   const all = el.querySelector<HTMLElement>('#pAll');
   if (all) all.onclick = () => {
     if (all.dataset.c !== '1') {
@@ -301,10 +308,11 @@ export function startNote(type: Nota['type'], coords: number[][]) {
 }
 
 /** Linhas da planilha de notas: as notas e as alterações de solução (propostas) das planilhas carregadas. */
-export const totalExportavel = () => E.notes.length + E.props.filter((r) => r.pid && !r.orfa).length;
+const totalRegistros = () => E.notes.length + E.props.filter((r) => r.pid && !r.orfa).length;
+export const totalExportavel = () => totalRegistros() + conferidos().length;
 
 export function refreshNotesLayer() {
-  atualizarContadorNotas(totalExportavel());
+  atualizarContadorNotas(totalRegistros());
   if (!E.mapReady) return;
   const lista = E.notes.filter((n) => !E.editing || E.editing.id !== n.id || !E.editing.isNew).concat(E.editing ? [E.editing] : []);
   const feicoes: GeoJSON.Feature[] = lista.map((n) => ({ type: 'Feature', properties: { id: n.id, cat: n.cat, tipo: n.rapida?.tipo ?? '' }, geometry: noteGeom(n) }));
@@ -384,7 +392,7 @@ function ocorrenciasHtml(): string {
     ].filter(Boolean).join(' · ') || 'Nenhuma ocorrência';
     const temConserva = notas.some((x) => x.rapida?.tipo === 'conserva');
     const desde = temConserva ? `<div class="field desde"><label for="dd-${p.id}">Conserva desde (data do projeto)</label><input type="date" id="dd-${p.id}" data-desde="${esc(p.meta.name)}" value="${esc(E.conservaDesde[p.meta.name] ?? '')}"></div>` : '';
-    const corpo = n ? `<div class="list" style="margin-top:8px">${desde}${notasHtml(notas)}${itens.slice(0, MAX_OC).join('')}${itens.length > MAX_OC ? `<p class="note" style="padding:8px 10px;margin:0">e mais ${itens.length - MAX_OC} ocorrências, no log da aba Ajustes.</p>` : ''}</div>` : '<p class="vazio" style="margin-top:8px">Nenhuma ocorrência.</p>';
+    const corpo = n ? `<div class="list" style="margin-top:8px">${desde}${notasHtml(notas)}${itens.slice(0, MAX_OC).join('')}${itens.length > MAX_OC ? `<p class="note" style="padding:8px 10px;margin:0">e mais ${itens.length - MAX_OC} ocorrências, no log da planilha, em Projetos.</p>` : ''}</div>` : '<p class="vazio" style="margin-top:8px">Nenhuma ocorrência.</p>';
     grupos.push({ n, html: `<details class="qual" data-qp="${p.id}"><summary><span><b>${esc(projName(p))}</b><span class="muted num" style="display:block;font-size:var(--fs-meta);font-weight:400">${esc(resumo)}</span></span><span class="num ${n ? '' : 'muted'}">${n}</span></summary>${corpo}</details>` });
   }
   for (const [nome, ns] of orfas) {
@@ -394,13 +402,20 @@ function ocorrenciasHtml(): string {
   const algumaComOcorrencia = grupos.some((g) => g.n > 0), vazias = grupos.filter((g) => g.n === 0).length;
   const visiveis = algumaComOcorrencia && !mostrarVazias ? grupos.filter((g) => g.n > 0) : grupos;
   const alternar = algumaComOcorrencia && vazias ? `<button type="button" class="btn" id="qVazias" style="margin-top:6px">${mostrarVazias ? 'Esconder' : 'Mostrar'} planilhas sem ocorrências (${vazias})</button>` : '';
-  return `<div><div class="sect">Ocorrências</div>${filtroHtml}${visiveis.map((g) => g.html).join('')}${alternar}<p class="note" style="margin-top:7px">Notas de campo e pontos reconstruídos pelo km quando a coordenada da planilha estava repetida, saltando ou retrocedendo. A planilha original não muda. O mesmo resumo está no log da aba Ajustes.</p></div>`;
+  return `<div><div class="sect">Ocorrências</div>${filtroHtml}${visiveis.map((g) => g.html).join('')}${alternar}<p class="note" style="margin-top:7px">Notas de campo e pontos reconstruídos pelo km quando a coordenada da planilha estava repetida, saltando ou retrocedendo. A planilha original não muda. O mesmo resumo está no log da planilha, em Projetos.</p></div>`;
+}
+
+/** Celular: a nota nova nasceu do mapa ou do trecho, então é para lá que se volta. */
+function voltarAoMapa(nova: boolean) {
+  if (!nova || !ehCelular()) return;
+  if (E.sel) abrirPainelNaAba('seg'); else setPainel(false);
 }
 
 export function renderNotes() {
   const el = document.getElementById('t-notas');
   if (!el) return;
   const ed = E.editing;
+  sincronizarNav(); // no celular, a nota em edição vira ficha
   const form = ed ? `<div class="list"><div class="note-card">
       <div class="sect" style="margin:0">${ed.isNew ? 'Nova nota' : 'Editar nota'} · ${noteSummary(ed)}</div>
       ${ed.loc ? `<div class="chips"><span class="chip">${esc(locDe(ed.loc).name)} · km ${esc(locDe(ed.loc).km)} · ${ed.loc.lane ? 'Fx ' + ed.loc.lane : 'Acost.'}</span></div>` : '<p class="note">Fora dos trechos carregados.</p>'}
@@ -409,12 +424,13 @@ export function renderNotes() {
       <div class="photos">${ed.photos.map((src, i) => `<div><img src="${src}" alt="Foto ${i + 1}"><button data-ph="${i}" aria-label="Remover foto">${pequeno(IC.x)}</button></div>`).join('')}</div>
       <div class="btns"><button class="btn" id="nPhoto">${IC.cam} Foto</button><button class="btn p" id="nSave">Salvar</button><button class="btn" id="nCancel">${ed.isNew ? 'Descartar' : 'Fechar'}</button>${ed.isNew ? '' : `<button class="btn d" id="nDel">${IC.trash} Excluir</button>`}</div></div></div>` : '';
   const list = E.notes.filter((n) => !n.rapida && (!ed || n.id !== ed.id)).sort((a, b) => b.t.localeCompare(a.t));
-  el.innerHTML = `${form}${propsHtml()}${ocorrenciasHtml()}
+  el.innerHTML = `${form}${ed ? '' : htmlVistoria()}${propsHtml()}${ocorrenciasHtml()}
     <div><div class="sect">Anotações <span style="text-transform:none;font-weight:500">${E.notes.filter((n) => !n.rapida).length}</span></div>
       ${list.length ? `<div class="list">${list.map((n) => `<div class="note-card"><button class="note-top" data-n="${n.id}"><span class="sw" style="background:${NOTE_CATS[n.cat].c};width:12px;height:12px"></span>
         <span class="t"><b>${esc(n.text || 'Sem texto')}</b><span>${NOTE_CATS[n.cat].l} · ${noteSummary(n)}${n.loc ? ' · ' + esc(locDe(n.loc).name) + ' km ' + esc(locDe(n.loc).km) : ''} · ${new Date(n.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${n.photos?.length ? ' · ' + n.photos.length + ' foto(s)' : ''}</span></span></button></div>`).join('')}</div>`
-        : (ed ? '' : '<p class="vazio">Nenhuma anotação. Use o ponto no mapa (P).</p>')}</div>`;
+        : (ed ? '' : '<p class="vazio">Nenhuma anotação. Segure no mapa para anotar.</p>')}</div>`;
 
+  ligarVistoria(el);
   if (ed) {
     const txt = () => { ed.text = $<HTMLTextAreaElement>('#noteText').value; };
     syncSeg($('#catSeg'));
@@ -429,9 +445,9 @@ export function renderNotes() {
       if (ix >= 0) E.notes[ix] = n; else E.notes.push(n);
       db.gravar('notes', n);
       E.editing = null;
-      refreshNotesLayer(); renderNotes(); toast('Nota salva');
+      refreshNotesLayer(); renderNotes(); voltarAoMapa(!!ed.isNew); toast('Nota salva');
     };
-    $('#nCancel').onclick = () => { E.editing = null; refreshNotesLayer(); renderNotes(); };
+    $('#nCancel').onclick = () => { E.editing = null; refreshNotesLayer(); renderNotes(); voltarAoMapa(!!ed.isNew); };
     const dl = document.getElementById('nDel');
     if (dl) dl.onclick = () => { E.notes = E.notes.filter((x) => x.id !== ed.id); db.apagar('notes', ed.id); E.editing = null; refreshNotesLayer(); renderNotes(); toast('Nota excluída'); };
   }

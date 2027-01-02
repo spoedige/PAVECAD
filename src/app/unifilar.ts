@@ -2,10 +2,10 @@ import { agruparBlocos, type Lacuna } from '../dominio/blocosUnifilar';
 import { IND, Q5, Q5F } from '../dominio/indicadores';
 import { trColor, trOrder } from '../dominio/solucoes';
 import { E, H, kmVis, projName, rodoviaNome, type AppProj } from './estado';
-import { IC, pequeno } from './icones';
 import { getMap, grupoAtivo, select } from './mapa';
-import { $, cssv, esc, fmt, gestoVertical, toast } from './ui';
-import { ehCelular, ehUnico } from './layout';
+import { $, cssv, esc, fmt, toast } from './ui';
+import { ehCelular } from './layout';
+import { conferidos } from './vistoria';
 import { localDoCentro } from './celular';
 
 interface Linha { y: number; h: number; lane: number }
@@ -23,6 +23,8 @@ export function setUniExpandido(v: boolean) {
   drawUni();
 }
 
+/** Fio dos trechos conferidos: a mesma cor do mapa, em qualquer paleta. */
+export const VERDE_VISTO = '#0b7a4b';
 const Q = () => (E.field ? Q5F : Q5);
 const maxLanes = (ps: AppProj[]) => ps.reduce((m, p) => Math.max(m, p.rows.reduce((n, r) => Math.max(n, r.widths.length), 1)), 1);
 
@@ -35,8 +37,6 @@ function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
   g.beginPath();
   if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
 }
-
-const card0 = () => $('#unicard');
 
 /** Filtro de projeto no cabeçalho do unifilar. Com mais de uma rodovia, os grupos vêm sob o rótulo da rodovia; a linha rola na horizontal. */
 export function renderGroups() {
@@ -62,12 +62,8 @@ export function drawUni() {
   const cv = document.getElementById('uni') as HTMLCanvasElement | null, wrap = document.getElementById('uniwrap'), card = document.getElementById('unicard');
   if (!cv || !wrap || !card) return;
   const G = grupoAtivo(), root = document.documentElement, compacto = ehCelular() && !expandido;
-  // oculto (por grupo ou pelo mapa limpo): sem altura, para o painel e o resto descerem para a base
-  if (root.classList.contains('h-unifilar') || root.classList.contains('limpo')) { root.style.setProperty('--uni-h', '0px'); return; }
-  if (E.uniCollapsed && !ehCelular()) { root.style.setProperty('--uni-h', '44px'); card.classList.add('collapsed'); return; }
-  card.classList.remove('collapsed');
   if (!G.length) {
-    root.style.setProperty('--uni-h', '90px');
+    root.style.setProperty('--uni-h', E.P.length ? '64px' : '0px');
     wrap.style.height = '24px';
     cv.getContext('2d')!.clearRect(0, 0, cv.width, cv.height);
     $('#unisub').textContent = 'Sem planilhas visíveis';
@@ -99,7 +95,7 @@ export function drawUni() {
   const visH = compacto ? 40 : Math.max(60, Math.min(chH, Math.floor(innerHeight * (expandido ? 0.85 : FRACAO_MAX)) - MOLDURA));
   wrap.style.height = visH + 'px';
   cv.style.height = chH + 'px';
-  const target = compacto ? 72 : visH + MOLDURA;
+  const target = compacto ? 64 : visH + MOLDURA;
   if (root.style.getPropertyValue('--uni-h') !== target + 'px') root.style.setProperty('--uni-h', target + 'px');
   const hov = document.getElementById('unihover');
   if (hov) hov.style.height = chH + 'px';
@@ -135,7 +131,7 @@ export function drawUni() {
     const x = Math.round(sx(k)), txt = kmVis(k) + ' km';
     if (gr) {
       const tw = gr.measureText(txt).width, lx = x - 8;
-      if (lx + tw <= W - 1 && lx >= fimAnterior + 8) { gr.fillStyle = muted; gr.fillText(txt, lx, top - 5); fimAnterior = lx + tw; }
+      if (lx + tw <= W - 7 && lx >= fimAnterior + 8) { gr.fillStyle = muted; gr.fillText(txt, lx, top - 5); fimAnterior = lx + tw; }
     }
     g.fillStyle = cssv('--muted'); g.globalAlpha = 0.5; g.fillRect(x, top - 2, 1, bottom - top + 4); g.globalAlpha = 1;
   }
@@ -193,6 +189,13 @@ export function drawUni() {
       }
       g.globalAlpha = 1;
     });
+  }
+  // trechos conferidos: fio verde no meio da faixa
+  if (E.layers.vist) for (const c of conferidos()) {
+    const b = blocks.find((q) => q.ps.some((x) => x.id === c.p.id)), rw = b?.rows.find((q) => q.lane === c.lane);
+    if (!rw) continue;
+    const x = sx(c.p.rows[c.r0].hod), w = Math.max(2, sx(c.p.rows[c.r1].hod + 0.02) - x), m = rw.y + rw.h / 2;
+    g.fillStyle = '#fff'; g.fillRect(x, m - 2.5, w, 5); g.fillStyle = VERDE_VISTO; g.fillRect(x, m - 1.25, w, 2.5);
   }
   if (compacto) {
     // cursor na posição da mira (centro do mapa)
@@ -284,20 +287,6 @@ export function initUnifilar() {
   uw.addEventListener('scroll', () => uw.classList.toggle('rolado', uw.scrollTop > 0), { passive: true });
   window.addEventListener('resize', drawUni);
   if (window.ResizeObserver) new ResizeObserver(() => drawUni()).observe(uw);
-  const tg = $('#uniToggle'), cab = card0().querySelector<HTMLElement>('.uni-h')!;
-  try { E.uniCollapsed = localStorage.getItem('pavecad-uni') === '1'; } catch { /* sem storage */ }
-  const recolher = (c: boolean) => {
-    E.uniCollapsed = c;
-    tg.innerHTML = pequeno(c ? IC.up : IC.down);
-    tg.setAttribute('aria-label', c ? 'Expandir unifilar' : 'Recolher unifilar');
-    tg.setAttribute('title', c ? 'Expandir unifilar' : 'Recolher unifilar');
-    try { localStorage.setItem('pavecad-uni', c ? '1' : '0'); } catch { /* sem storage */ }
-    drawUni();
-  };
-  recolher(E.uniCollapsed);
-  tg.addEventListener('click', (e) => { e.stopPropagation(); if (ehCelular() && expandido) { setUniExpandido(false); return; } recolher(!E.uniCollapsed); });
-  // o cabeçalho é o puxador (para baixo recolhe até a barra de posição, para cima ou um toque reabre)
-  gestoVertical(cab, { ativo: ehUnico, aoBaixo: () => recolher(true), aoCima: () => recolher(false) });
-  cab.addEventListener('click', (e) => { if (E.uniCollapsed && ehUnico() && !(e.target as HTMLElement).closest('button')) recolher(false); });
+  $('#uniToggle').addEventListener('click', () => setUniExpandido(false));
   H.onView = drawUni;
 }

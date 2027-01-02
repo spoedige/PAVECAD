@@ -18,15 +18,13 @@ let semRede = false;
 export const estaOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 function mostrarSelo(off: boolean) {
-  for (const id of ['offBadge', 'cOff']) { const b = document.getElementById(id); if (b) b.hidden = !off; }
+  $('#offBadge').hidden = !off;
   document.documentElement.classList.toggle('offline', off);
 }
 
 function trocarFundo(b: BaseKey) {
   setBase(b);
   syncBaseSeg();
-  const sel = document.getElementById('a-base') as HTMLSelectElement | null;
-  if (sel) sel.value = E.base;
 }
 
 function restaurar() {
@@ -70,6 +68,5 @@ export function initOffline(aoClicarSelo: () => void) {
   window.addEventListener('offline', () => aplicarConexao(true));
   window.addEventListener('online', () => aplicarConexao(false));
   $('#offBadge').addEventListener('click', aoClicarSelo);
-  $('#cOff').addEventListener('click', aoClicarSelo);
   mostrarSelo(estaOffline());
 }

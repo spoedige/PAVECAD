@@ -6,29 +6,14 @@ import * as db from './persist';
 import { abrirAlinhar } from './alinhar';
 import { IC } from './icones';
 import { applyVisibility, fitList, updateSelLayer } from './mapa';
-import { removeProject, renderAll } from './paineis';
+import { ehCelular, setPainel } from './layout';
+import { abrirPainelNaAba } from './painel';
+import { mostrarAjustesDePlanilha, removeProject, renderAjustesPlanilha, renderAll } from './paineis';
 import { refreshPropLayers } from './revisao';
 import { $, cssv, esc, fmt } from './ui';
 
-/** Dashboard de projetos: um cartão por planilha, agrupado por rodovia, com resumo consolidado no topo. Em tela cheia no tablet e no celular,
- *  painel largo à direita no notebook. As ações de gestão das planilhas moram aqui. */
-export const dashAberto = () => !$('#dash').hidden;
-
-export function abrirDash() {
-  $('#dash').hidden = false;
-  $('#btnProjetos').setAttribute('aria-pressed', 'true');
-  document.documentElement.classList.add('dash-aberto');
-  renderDash();
-  ($('#dashFechar') as HTMLElement).focus({ preventScroll: true });
-}
-export function fecharDash(): boolean {
-  if (!dashAberto()) return false;
-  $('#dash').hidden = true;
-  $('#btnProjetos').setAttribute('aria-pressed', 'false');
-  document.documentElement.classList.remove('dash-aberto');
-  return true;
-}
-export const alternarDash = () => (dashAberto() ? fecharDash() : abrirDash());
+/** Aba Projetos: um cartão por planilha, agrupado por rodovia, com resumo no topo. As ações de gestão das planilhas moram aqui. */
+export const dashAberto = () => E.tab === 'proj';
 
 const tc = (k: string) => (k === '-' ? cssv('--none') : trColor(k, E.field, cssv('--none')));
 const nomeSol = (k: string) => (k === '-' ? 'Sem intervenção' : trShort(k));
@@ -36,7 +21,7 @@ const nomeSol = (k: string) => (k === '-' ? 'Sem intervenção' : trShort(k));
 /** Selo da planilha com coordenadas reconstruídas na importação (Planservi). */
 export function selo(p: AppProj) {
   const n = resumoQualidade(p.qualidade).reconstruidos;
-  return n ? `<b class="selo" title="Coordenadas reconstruídas pelo km na importação. A planilha original não muda. Detalhe na aba Revisão">coordenadas corrigidas: ${n}</b>` : '';
+  return n ? `<b class="selo" title="Coordenadas reconstruídas pelo km na importação. A planilha original não muda. Detalhe na aba Vistoria">coordenadas corrigidas: ${n}</b>` : '';
 }
 /** Crescente sempre primeiro, com seta e texto iguais aos do Unifilar; um preenchido e o outro só com contorno. */
 export const dirBadge = (p: AppProj) => /Marginal/i.test(p.meta.via) ? '<span class="dirb m">MARG</span>' : p.meta.travel > 0 ? '<span class="dirb c" title="Sentido crescente">↑ CRESC</span>' : '<span class="dirb d" title="Sentido decrescente">↓ DECRESC</span>';
@@ -60,7 +45,7 @@ function cartao(p: AppProj): string {
     <div class="pc-h">
       <button class="iconbtn" data-eye="${p.id}" aria-pressed="${p.visible}" aria-label="${p.visible ? 'Ocultar' : 'Mostrar'} ${esc(projName(p))}" title="${p.visible ? 'Ocultar no mapa' : 'Mostrar no mapa'}">${p.visible ? IC.eye : IC.eyeoff}</button>
       <i class="pcor" style="background:${corDoProjeto(p)}" aria-hidden="true"></i>
-      <button class="nm" data-fly="${p.id}"><b>${esc(projName(p))}</b><span class="num">${kmIni !== null && kmFim !== null ? `km ${esc(kmIni)} a ${esc(kmFim)} · ` : ''}${fmt(r.ext, 1)} km</span></button>
+      <button class="nm" data-fly="${p.id}"><b>${esc(projName(p))}</b><span class="num">${kmIni !== null && kmFim !== null ? `km ${esc(kmIni)} a ${esc(kmFim)}` : `${fmt(r.ext, 1)} km`}</span></button>
       ${dirBadge(p)}
     </div>
     <div class="pc-m num"><span><b>${fmt(r.ext, 1)}</b> km</span><span><b>${fmt(r.area / 1000, 1)}</b> mil m²</span><span><b>${p.rows.length.toLocaleString('pt-BR')}</b> segmentos de 20 m</span></div>
@@ -68,7 +53,7 @@ function cartao(p: AppProj): string {
     ${ind ? `<div class="pc-i">${ind}</div>` : ''}
     <div class="pc-q">${selo(p)}<span class="${q.alertas ? 'alerta' : 'muted'}">${q.alertas ? `${q.alertas} alerta${q.alertas > 1 ? 's' : ''} de qualidade` : 'sem alertas de qualidade'}</span></div>
     <div class="pc-c muted"><span class="num">${props}</span> proposta${props === 1 ? '' : 's'} · <span class="num">${notas}</span> nota${notas === 1 ? '' : 's'}</div>
-    <div class="pc-a"><button class="btn" data-alinhar-p="${p.id}">Alinhar: abrir Ajustes</button>
+    <div class="pc-a"><button class="btn" data-alinhar-p="${p.id}">Alinhar e ajustar</button>
       <label class="btn pc-cor" title="Cor de identificação da planilha">Cor <input type="color" data-cor="${p.id}" value="${corDoProjeto(p)}" aria-label="Cor de ${esc(projName(p))}"></label>
       <button class="btn d" data-del="${p.id}" aria-label="Remover ${esc(projName(p))}">${IC.trash} Remover</button></div>
   </article>`;
@@ -78,7 +63,7 @@ export function renderDash() {
   if (!dashAberto()) return;
   const el = $('#dashCorpo');
   if (!E.P.length) {
-    el.innerHTML = '<div class="empty"><b>Nenhuma planilha carregada</b>Toque em "Abrir planilhas" e escolha um ou mais arquivos nos padrões RoadRunner ou Planservi.</div>';
+    el.innerHTML = '<div class="empty"><b>Nenhuma planilha carregada</b>Escolha um ou mais arquivos nos padrões RoadRunner ou Planservi.</div>';
     return;
   }
   const vias = [...new Set(E.P.map((p) => p.meta.uf))];
@@ -90,8 +75,9 @@ export function renderDash() {
       <div class="rg-c">${barra(c.fatias, 'Distribuição por solução da rodovia')}${legenda(c.fatias, 6)}<div class="pcards">${todas.map(cartao).join('')}</div></div></details>`;
   };
   const tot = consolidar(E.P);
-  el.innerHTML = `<div class="dash-resumo"><div class="num"><b class="h1">${fmt(tot.ext, 1)} km</b><span class="muted"> · ${fmt(tot.area / 1000, 0)} mil m² · ${tot.n} planilha${tot.n !== 1 ? 's' : ''} em ${vias.length} rodovia${vias.length !== 1 ? 's' : ''}</span></div>
-    ${barra(tot.fatias, 'Distribuição por solução, todas as planilhas')}${legenda(tot.fatias, 6)}</div>${vias.map(grupo).join('')}`;
+  // com uma rodovia só, o cartão dela já traz estes números
+  el.innerHTML = `<div class="dash-resumo"${vias.length < 2 ? ' hidden' : ''}><div class="num"><b class="h1">${fmt(tot.ext, 1)} km</b><span class="muted"> · ${fmt(tot.area / 1000, 0)} mil m² · ${tot.n} planilha${tot.n !== 1 ? 's' : ''} em ${vias.length} rodovia${vias.length !== 1 ? 's' : ''}</span></div>
+    ${barra(tot.fatias, 'Distribuição por solução, todas as planilhas')}</div>${vias.map(grupo).join('')}`;
   el.querySelectorAll<HTMLDetailsElement>('details.rgrp').forEach((d) => d.addEventListener('toggle', () => { if (d.open) rodoviasFechadas.delete(d.dataset.uf!); else rodoviasFechadas.add(d.dataset.uf!); }));
   el.querySelectorAll<HTMLElement>('[data-eye]').forEach((b) => (b.onclick = () => {
     const p = getP(b.dataset.eye!)!;
@@ -103,13 +89,13 @@ export function renderDash() {
   el.querySelectorAll<HTMLElement>('[data-fly]').forEach((b) => (b.onclick = () => {
     const p = getP(b.dataset.fly!)!;
     p.visible = true; applyVisibility(p); E.activeGroup = p.meta.uf; fitList([p]); renderAll();
-    if (matchMedia('(max-width: 1100px)').matches) fecharDash();
+    if (ehCelular()) setPainel(false);
   }));
   el.querySelectorAll<HTMLElement>('[data-del]').forEach((b) => (b.onclick = () => removeProject(b.dataset.del!)));
   el.querySelectorAll<HTMLElement>('[data-alinhar-p]').forEach((b) => (b.onclick = () => {
     const p = getP(b.dataset.alinharP!)!;
     E.settingsSel = new Set([p.id]); E.settingsPid = p.id;
-    fecharDash();
+    renderAjustesPlanilha();
     abrirAlinhar();
   }));
   el.querySelectorAll<HTMLInputElement>('[data-cor]').forEach((i) => i.addEventListener('change', () => {
@@ -124,8 +110,5 @@ export function renderDash() {
 const rodoviasFechadas = new Set<string>();
 
 export function initDash() {
-  $('#btnProjetos').addEventListener('click', alternarDash);
-  $('#dashFechar').addEventListener('click', () => { fecharDash(); });
-  $('#dashAbrir').addEventListener('click', () => $('#file').click());
-  $('#subtitle').addEventListener('click', abrirDash);
+  $('#subtitle').addEventListener('click', () => { mostrarAjustesDePlanilha(false); abrirPainelNaAba('proj'); });
 }

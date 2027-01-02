@@ -12,6 +12,8 @@ export interface Backup {
   catalogo: unknown;
   limiares: unknown;
   planilhas: { id: string; parsed: unknown; zone?: number }[];
+  /** Trechos conferidos em campo. Ausente nos backups antigos. */
+  vistorias: { id: string }[];
 }
 
 export interface PartesBackup {
@@ -20,14 +22,16 @@ export interface PartesBackup {
   catalogo: unknown;
   limiares: unknown;
   planilhas: { id: string; parsed: unknown; zone?: number }[];
+  vistorias?: PartesBackup['propostas'];
 }
 
 export function montarBackup(p: PartesBackup, agora: Date = new Date()): Backup {
+  // pid, órfã e índices de linha são derivados ao abrir a planilha: não vão no arquivo
+  const semDerivados = (l: PartesBackup['propostas']) => l.map(({ pid: _a, orfa: _b, r0: _c, r1: _d, ...resto }) => { void _a; void _b; void _c; void _d; return resto; });
   return {
     tipo: TIPO_BACKUP, versao: VERSAO_BACKUP, criado: agora.toISOString(),
     notas: p.notas,
-    // pid, órfã e índices de linha são derivados ao abrir a planilha: não vão no arquivo
-    propostas: p.propostas.map(({ pid: _a, orfa: _b, r0: _c, r1: _d, ...resto }) => { void _a; void _b; void _c; void _d; return resto; }),
+    propostas: semDerivados(p.propostas), vistorias: semDerivados(p.vistorias ?? []),
     catalogo: p.catalogo, limiares: p.limiares,
     planilhas: p.planilhas.map(({ id, parsed, zone }) => ({ id, parsed, ...(zone === undefined ? {} : { zone }) })),
   };
@@ -40,7 +44,7 @@ export function lerBackup(j: unknown): Backup | null {
   const lista = <T extends { id: string }>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]).filter((x) => x && typeof x.id === 'string') : []);
   return {
     tipo: TIPO_BACKUP, versao: o.versao, criado: String(o.criado ?? ''),
-    notas: lista(o.notas), propostas: lista(o.propostas), catalogo: o.catalogo ?? null, limiares: o.limiares ?? null,
+    notas: lista(o.notas), propostas: lista(o.propostas), vistorias: lista(o.vistorias), catalogo: o.catalogo ?? null, limiares: o.limiares ?? null,
     planilhas: lista<Backup['planilhas'][number]>(o.planilhas).filter((x) => x.parsed && typeof x.parsed === 'object'),
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { lerBackup, montarBackup, nomeArquivoBackup, novosPorId } from '../src/dominio/backup';
 
 describe('backup completo', () => {
+  const prop = { id: 'v1', pid: 'p9', orfa: false, r0: 3, r1: 5, km0: 1, km1: 2, sol: 'FS3', t: 'x' };
   const partes = {
     notas: [{ id: 'n1', text: 'a' }, { id: 'n2', text: 'b' }],
     propostas: [{ id: 'r1', pid: 'p9', orfa: false, r0: 3, r1: 5, km0: 1, km1: 2, from: 'FS3', to: 'RP' }],
@@ -17,6 +18,12 @@ describe('backup completo', () => {
     expect(volta.planilhas).toEqual(partes.planilhas);
     expect(volta.catalogo).toEqual(partes.catalogo);
     expect(volta.propostas).toEqual([{ id: 'r1', km0: 1, km1: 2, from: 'FS3', to: 'RP' }]);
+  });
+
+  it('vistoria: vai sem os campos derivados, e backup antigo, sem ela, abre com a lista vazia', () => {
+    const b = montarBackup({ ...partes, vistorias: [prop] }, new Date(2026, 0, 2));
+    expect(lerBackup(JSON.parse(JSON.stringify(b)))!.vistorias).toEqual([{ id: 'v1', km0: 1, km1: 2, sol: 'FS3', t: 'x' }]);
+    expect(lerBackup({ tipo: 'pavecad-backup', versao: 2, notas: [], propostas: [], planilhas: [] })!.vistorias).toEqual([]);
   });
 
   it('não confunde o GeoJSON de notas antigo com backup, e recusa versão futura', () => {
